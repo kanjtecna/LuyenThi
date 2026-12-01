@@ -1,0 +1,16 @@
+@page "/"
+@inject IExamService Exams
+@inject IUserSession UserSession
+
+<PageTitle>Tổng quan · Luyện Thi</PageTitle>
+<div class="welcome-row"><div><span class="eyebrow">THỨ HAI, BẮT ĐẦU NHẸ NHÀNG</span><h1>Chào mừng bạn trở lại <span>✦</span></h1><p class="muted">Tạo một đề thi ngắn để khởi động nhịp học hôm nay.</p></div><a class="button primary" href="/build">Bắt đầu làm đề <span>→</span></a></div>
+<section class="hero-card"><div><span class="hero-kicker">HỌC TẬP CÓ MỤC TIÊU</span><h2>Kiến thức vững vàng<br />bắt đầu từ mỗi lần luyện tập.</h2><p>Chọn danh sách câu hỏi, phối trộn thành đề riêng và theo dõi tiến bộ qua từng lần làm bài.</p><a href="/banks" class="hero-link">Khám phá ngân hàng câu hỏi <span>↗</span></a></div><div class="hero-art"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="art-card"><span class="spark">✦</span><strong>Hôm nay<br />học điều mới</strong><small>01 / 05</small></div><div class="art-dot dot-a"></div><div class="art-dot dot-b"></div></div></section>
+<div class="section-heading"><div><span class="eyebrow">TỔNG QUAN</span><h2>Không gian học tập</h2></div><a href="/history" class="text-link">Xem lịch sử →</a></div>
+<div class="stats-grid"><div class="stat-card"><div class="stat-icon lilac">▤</div><span>Danh sách câu hỏi</span><strong>@(state?.Banks.Count ?? 0)</strong><small>chủ đề đang học</small></div><div class="stat-card"><div class="stat-icon mint">▦</div><span>Đề đã tạo</span><strong>@(state?.Papers.Count(p => !p.IsArchived) ?? 0)</strong><small>bộ đề luyện tập</small></div><div class="stat-card"><div class="stat-icon peach">◷</div><span>Lượt làm bài</span><strong>@(state?.Attempts.Count ?? 0)</strong><small>lịch sử đã lưu</small></div><div class="stat-card"><div class="stat-icon blue">✦</div><span>Điểm trung bình</span><strong>@Average.ToString("0.0")</strong><small>điểm mỗi lượt thi</small></div></div>
+<section class="quick-grid"><a class="quick-card" href="/banks"><span class="quick-icon">＋</span><span><strong>Thêm câu hỏi</strong><small>Tạo danh sách hoặc nhập dữ liệu CSV</small></span><span class="arrow">→</span></a><a class="quick-card" href="/build"><span class="quick-icon green">▦</span><span><strong>Ghép đề linh hoạt</strong><small>Trộn câu hỏi từ nhiều danh sách</small></span><span class="arrow">→</span></a><a class="quick-card" href="/exams"><span class="quick-icon blue">▣</span><span><strong>Đề thi có sẵn</strong><small>Mở đề đã lưu để người khác làm</small></span><span class="arrow">→</span></a><a class="quick-card" href="/ai-review"><span class="quick-icon orange">✦</span><span><strong>Gợi ý câu hỏi</strong><small>Xem và duyệt câu hỏi sinh tự động</small></span><span class="arrow">→</span></a></section>
+
+@code {
+    private AppState? state;
+    private decimal Average => state?.Attempts.Where(a => a.IsSubmitted).Select(a => a.Score).DefaultIfEmpty(0).Average() ?? 0;
+    protected override async Task OnInitializedAsync() => state = await Exams.GetStateAsync(UserSession.CurrentUser!.Id);
+}

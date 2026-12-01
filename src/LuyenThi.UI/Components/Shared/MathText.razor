@@ -1,0 +1,16 @@
+@((MarkupString)RenderMath(Value))
+
+@code {
+    [Parameter] public string? Value { get; set; }
+
+    private static string RenderMath(string? source)
+    {
+        var safe = System.Net.WebUtility.HtmlEncode(source ?? "");
+        safe = System.Text.RegularExpressions.Regex.Replace(safe, @"\\frac\{([^{}]*)\}\{([^{}]*)\}", m => $"<span class=\"frac\"><span>{m.Groups[1].Value}</span><span>{m.Groups[2].Value}</span></span>");
+        safe = System.Text.RegularExpressions.Regex.Replace(safe, @"\\sqrt\{([^{}]*)\}", m => $"√<span class=\"sqrt-body\">{m.Groups[1].Value}</span>");
+        var symbols = new Dictionary<string, string> { ["\\times"] = "×", ["\\cdot"] = "·", ["\\div"] = "÷", ["\\pi"] = "π", ["\\le"] = "≤", ["\\ge"] = "≥", ["\\neq"] = "≠", ["\\infty"] = "∞", ["\\alpha"] = "α", ["\\beta"] = "β", ["\\theta"] = "θ" };
+        foreach (var (key, value) in symbols) safe = safe.Replace(key, value, StringComparison.Ordinal);
+        safe = safe.Replace("$", "");
+        return safe;
+    }
+}

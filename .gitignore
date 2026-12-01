@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+.vs/
+.idea/
+.localdata/
+.build.log
+.restore.log
+/publish/

@@ -1,0 +1,111 @@
+@page "/take/{PaperId:guid}"
+@implements IAsyncDisposable
+@inject IExamService Exams
+@inject NavigationManager Navigation
+
+<PageTitle>Làm bài thi · Luyện Thi</PageTitle>
+@if (paper is null) { <div class="empty-state panel">Không tìm thấy đề thi.</div> }
+else if (paper.IsArchived && AttemptId is null) { <div class="empty-state panel">Đề thi này không còn trong thư viện. <a href="/exams">Quay lại thư viện đề →</a></div> }
+else if (attempt is null) {
+    <a class="back-link" href="/build">← Quay lại cấu hình đề</a>
+    <div class="exam-start-layout"><section class="panel exam-start-card"><span class="eyebrow">SẴN SÀNG BẮT ĐẦU?</span><h1>@paper.Name</h1><p class="muted">Điền thông tin dự thi để lưu kết quả vào lịch sử.</p>
+        @if (!string.IsNullOrWhiteSpace(error)) { <div class="error-box">@error</div> }
+        <label>Họ và tên<input @bind="participantName" autocomplete="name" placeholder="Nguyễn Văn An" /></label><div class="form-grid"><label>Mã học sinh / mã dự thi<input @bind="participantCode" placeholder="Có thể để trống" /></label><label>Lớp / nhóm<input @bind="className" placeholder="Ví dụ: 9A1" /></label></div><button class="button primary full" @onclick="Begin">Bắt đầu làm bài <span>→</span></button>
+    </section><aside class="panel exam-info"><span class="eyebrow">THÔNG TIN ĐỀ</span><div class="info-big">@paper.Questions.Count<span> câu hỏi</span></div><div class="preview-stat"><span>Thời gian</span><strong>@paper.DurationMinutes phút</strong></div><div class="preview-stat"><span>Điểm tối đa</span><strong>@paper.Questions.Sum(q => q.Points).ToString("0.##")</strong></div><div class="preview-stat"><span>Nguồn</span><strong>@paper.SourceBankIds.Count danh sách</strong></div><div class="preview-note">Bài thi sẽ tự động nộp khi hết giờ.</div></aside></div>
+}
+else if (attempt.IsSubmitted) {
+    <section class="result-hero panel"><div class="result-check">✓</div><span class="eyebrow">ĐÃ HOÀN THÀNH BÀI THI</span><h1>@attempt.ParticipantName, bạn đã làm xong!</h1><p class="muted">Kết quả đã được lưu vào lịch sử thi.</p><div class="result-score">@attempt.Score.ToString("0.##") <small>/ @paper.Questions.Sum(q => q.Points).ToString("0.##") điểm</small></div><a class="button primary" href="/history">Xem lịch sử kết quả →</a></section>
+    <div class="section-heading compact"><div><span class="eyebrow">ÔN TẬP SAU BÀI LÀM</span><h2>Đáp án và giải thích</h2></div></div>
+    <div class="review-list">@foreach (var (q, i) in paper.Questions.Select((q, i) => (q, i))) { var selected = attempt.Answers.TryGetValue(q.Id, out var a) ? a : -1; var skipped = attempt.SkippedQuestionIds.Contains(q.Id); <article class="panel review-card"><div class="review-title"><span class="question-number">@(i + 1)</span><MathText Value="@q.Prompt"/><span class="@(selected == q.CorrectOptionIndex ? "review-correct" : skipped || selected < 0 ? "review-neutral" : "review-wrong")">@(selected == q.CorrectOptionIndex ? "Đúng" : skipped ? "Đã bỏ qua" : selected < 0 ? "Chưa trả lời" : "Chưa đúng")</span></div><div class="review-answer">Đáp án: <strong>@((char)('A' + q.CorrectOptionIndex)). <MathText Value="@q.Options[q.CorrectOptionIndex]" /></strong>@if (selected >= 0 && selected != q.CorrectOptionIndex) { <span> · Bạn chọn: @((char)('A' + selected)). <MathText Value="@q.Options[selected]" /></span> }</div>@if (!string.IsNullOrWhiteSpace(q.Explanation)) { <p class="explanation">@q.Explanation</p> }</article> }</div>
+}
+else {
+    <div class="exam-topline"><div><span class="eyebrow">ĐANG LÀM BÀI</span><h1>@paper.Name</h1></div><div class="timer-box @(SecondsRemaining < 60 ? "timer-urgent" : "")"><span>◷</span><div><small>THỜI GIAN CÒN</small><strong>@ClockText</strong></div></div></div>
+    <div class="exam-progress"><span>Câu @(currentIndex + 1) / @paper.Questions.Count</span><div class="progress-track"><div style="width:@Progress%"></div></div><span>@attempt.Answers.Count đã trả lời</span></div>
+    <div class="exam-layout"><section class="panel active-question"><div class="question-label"><span>CÂU HỎI @(currentIndex + 1)</span><span>@CurrentQuestion.Points.ToString("0.##") điểm</span></div><div class="prompt-text"><MathText Value="@CurrentQuestion.Prompt"/></div><div class="answer-options">@foreach (var (option, i) in CurrentQuestion.Options.Select((o, i) => (o, i))) { var index = i; var selected = attempt.Answers.TryGetValue(CurrentQuestion.Id, out var currentAnswer) && currentAnswer == index; <button class="answer-option @(selected ? "chosen" : "")" @onclick="() => SelectOption(index)"><span class="option-letter">@((char)('A' + i))</span><MathText Value="@option"/><span class="option-check">@(selected ? "✓" : "")</span></button> }</div><div class="exam-controls"><button class="button secondary" disabled="@(currentIndex == 0)" @onclick="Previous">← Câu trước</button><div class="control-right"><button class="text-button" @onclick="Skip">Bỏ qua câu này</button>@if (currentIndex == paper.Questions.Count - 1) { <button class="button primary" @onclick="Submit">Nộp bài ✓</button> } else { <button class="button primary" @onclick="Next">Câu tiếp theo →</button> }</div></div></section>
+    <aside class="panel question-nav"><div class="panel-heading"><div><span class="eyebrow">TIẾN ĐỘ</span><h2>Danh sách câu</h2></div><span class="nav-count">@paper.Questions.Count</span></div><div class="question-grid">@for (var i = 0; i < paper.Questions.Count; i++) { var number = i; <button class="q-nav-button @QuestionState(paper.Questions[i]) @(currentIndex == i ? "current" : "")" @onclick="() => GoTo(number)">@(i + 1)</button> }</div><div class="legend"><span><i class="legend-done"></i>Đã làm</span><span><i class="legend-skip"></i>Đã bỏ qua</span><span><i class="legend-todo"></i>Chưa làm</span></div><button class="button secondary full" @onclick="Submit">Nộp bài và xem điểm</button></aside></div>
+}
+
+@code {
+    [Parameter] public Guid PaperId { get; set; }
+    [SupplyParameterFromQuery(Name = "attempt")] public Guid? AttemptId { get; set; }
+    private ExamPaper? paper;
+    private ExamAttempt? attempt;
+    private string participantName = "";
+    private string participantCode = "";
+    private string className = "";
+    private string? error;
+    private int currentIndex;
+    private DateTimeOffset deadline;
+    private CancellationTokenSource? clockCancellation;
+    private Task? clockTask;
+    private PaperQuestion CurrentQuestion => paper!.Questions[currentIndex];
+    private int SecondsRemaining => Math.Max(0, (int)Math.Ceiling((deadline - DateTimeOffset.UtcNow).TotalSeconds));
+    private string ClockText => $"{SecondsRemaining / 60:00}:{SecondsRemaining % 60:00}";
+    private int Progress => paper is null || paper.Questions.Count == 0 ? 0 : (int)Math.Round(100.0 * attempt!.Answers.Count / paper.Questions.Count);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        paper = await Exams.GetPaperAsync(PaperId);
+        if (AttemptId is not null)
+        {
+            attempt = await Exams.GetAttemptAsync(AttemptId.Value);
+            if (attempt?.ExamPaperId == PaperId && !attempt.IsSubmitted)
+            {
+                currentIndex = paper?.Questions.FindIndex(q => !attempt.Answers.ContainsKey(q.Id)) ?? 0;
+                if (currentIndex < 0 || paper is not null && currentIndex >= paper.Questions.Count) currentIndex = 0;
+                StartClock();
+            }
+        }
+    }
+
+    private async Task Begin()
+    {
+        try
+        {
+            var id = await Exams.StartAttemptAsync(PaperId, new ParticipantInfo(participantName, participantCode, className));
+            attempt = await Exams.GetAttemptAsync(id);
+            StartClock();
+            Navigation.NavigateTo($"/take/{PaperId}?attempt={id}", replace: true);
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private void StartClock()
+    {
+        if (attempt is null || paper is null || clockTask is { IsCompleted: false }) return;
+        deadline = attempt.StartedAt.AddMinutes(paper.DurationMinutes);
+        clockCancellation?.Dispose();
+        clockCancellation = new CancellationTokenSource();
+        clockTask = RunClockAsync(clockCancellation.Token);
+    }
+
+    private async Task RunClockAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (SecondsRemaining <= 0) { await Submit(); return; }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task ReloadAttempt() => attempt = await Exams.GetAttemptAsync(attempt!.Id);
+    private async Task SelectOption(int optionIndex) { await Exams.SaveAnswerAsync(attempt!.Id, CurrentQuestion.Id, optionIndex); await ReloadAttempt(); }
+    private async Task MarkCurrentIfUnanswered() { if (!attempt!.Answers.ContainsKey(CurrentQuestion.Id)) await Exams.MarkSkippedAsync(attempt.Id, CurrentQuestion.Id); }
+    private async Task Next() { await MarkCurrentIfUnanswered(); if (currentIndex < paper!.Questions.Count - 1) currentIndex++; await ReloadAttempt(); }
+    private async Task Previous() { if (currentIndex > 0) currentIndex--; await ReloadAttempt(); }
+    private async Task Skip() { await Exams.MarkSkippedAsync(attempt!.Id, CurrentQuestion.Id); if (currentIndex < paper!.Questions.Count - 1) currentIndex++; await ReloadAttempt(); }
+    private async Task GoTo(int index) { if (index != currentIndex) await MarkCurrentIfUnanswered(); currentIndex = index; await ReloadAttempt(); }
+    private async Task Submit() { if (attempt is null || attempt.IsSubmitted) return; clockCancellation?.Cancel(); await Exams.SubmitAsync(attempt.Id); await ReloadAttempt(); }
+    private string QuestionState(PaperQuestion q) => attempt!.Answers.ContainsKey(q.Id) ? "answered" : attempt.SkippedQuestionIds.Contains(q.Id) ? "skipped" : "todo";
+
+    public async ValueTask DisposeAsync()
+    {
+        if (clockCancellation is not null) { await clockCancellation.CancelAsync(); clockCancellation.Dispose(); }
+        if (clockTask is not null) { try { await clockTask; } catch (OperationCanceledException) { } }
+    }
+}

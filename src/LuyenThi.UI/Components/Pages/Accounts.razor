@@ -1,0 +1,97 @@
+@page "/accounts"
+@inject IAuthService Authentication
+@inject IUserSession UserSession
+@inject NavigationManager Navigation
+
+<PageTitle>Quản lý tài khoản · Luyện Thi</PageTitle>
+
+<div class="page-title-row"><div><span class="eyebrow">QUẢN TRỊ HỆ THỐNG</span><h1>Tài khoản giáo viên</h1><p class="muted">Chỉ quản trị viên có thể tạo tài khoản giáo viên và đặt lại mật khẩu.</p></div></div>
+@if (!string.IsNullOrWhiteSpace(message)) { <div class="notice">@message</div> }
+@if (!string.IsNullOrWhiteSpace(error)) { <div class="error-box">@error</div> }
+
+<section class="panel account-create-panel">
+    <h2>Tạo tài khoản giáo viên</h2>
+    <div class="form-grid three">
+        <label>Tên đăng nhập<input @bind="username" autocomplete="off" /></label>
+        <label>Họ tên<input @bind="displayName" autocomplete="off" /></label>
+        <label>Mật khẩu khởi tạo<input type="password" @bind="initialPassword" autocomplete="new-password" /></label>
+    </div>
+    <p class="muted">Giáo viên sẽ được yêu cầu đổi mật khẩu khi đăng nhập lần đầu. Tối thiểu 6 ký tự.</p>
+    <button class="button primary" @onclick="CreateTeacher">Tạo tài khoản</button>
+</section>
+
+<div class="section-heading compact"><div><span class="eyebrow">DANH SÁCH</span><h2>Tài khoản đã tạo</h2></div></div>
+<section class="account-list">
+    @foreach (var account in accounts)
+    {
+        <article class="panel account-row">
+            <div><strong>@account.DisplayName</strong><small>@@@account.Username · @(account.Role == AccountRole.Admin ? "Quản trị viên" : "Giáo viên")</small></div>
+            <span class="account-state">@(account.MustChangePassword ? "Cần đổi mật khẩu" : "Đang hoạt động")</span>
+            @if (account.Role == AccountRole.Teacher)
+            {
+                <button class="button secondary" @onclick="() => BeginReset(account.Id)">Đặt lại mật khẩu</button>
+            }
+            @if (resettingAccountId == account.Id)
+            {
+                <div class="account-reset-form">
+                    <label>Mật khẩu mới<input type="password" @bind="resetPassword" autocomplete="new-password" /></label>
+                    <div class="editor-actions">
+                        <button class="button secondary" @onclick="CancelReset">Hủy</button>
+                        <button class="button primary" @onclick="ResetPassword">Đặt lại</button>
+                    </div>
+                </div>
+            }
+        </article>
+    }
+</section>
+
+@code {
+    private List<AccountSummary> accounts = [];
+    private string username = "";
+    private string displayName = "";
+    private string initialPassword = "";
+    private string resetPassword = "";
+    private Guid? resettingAccountId;
+    private string? message;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!UserSession.IsAdministrator || UserSession.CurrentUser is not { } admin) { Navigation.NavigateTo("/"); return; }
+        await Reload(admin.Id);
+    }
+
+    private async Task Reload(Guid actorId) => accounts = (await Authentication.GetAccountsAsync(actorId)).ToList();
+
+    private async Task CreateTeacher()
+    {
+        if (UserSession.CurrentUser is not { } admin) return;
+        try
+        {
+            await Authentication.CreateTeacherAsync(admin.Id, username, displayName, initialPassword);
+            username = displayName = initialPassword = "";
+            error = null;
+            message = "Đã tạo tài khoản giáo viên. Giáo viên cần đổi mật khẩu ở lần đăng nhập đầu tiên.";
+            await Reload(admin.Id);
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private void BeginReset(Guid id) { resettingAccountId = id; resetPassword = ""; error = null; }
+    private void CancelReset() => resettingAccountId = null;
+
+    private async Task ResetPassword()
+    {
+        if (UserSession.CurrentUser is not { } admin || resettingAccountId is not Guid targetId) return;
+        try
+        {
+            await Authentication.ResetTeacherPasswordAsync(admin.Id, targetId, resetPassword);
+            resettingAccountId = null;
+            resetPassword = "";
+            error = null;
+            message = "Đã đặt lại mật khẩu. Giáo viên sẽ được yêu cầu đổi mật khẩu khi đăng nhập.";
+            await Reload(admin.Id);
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+}

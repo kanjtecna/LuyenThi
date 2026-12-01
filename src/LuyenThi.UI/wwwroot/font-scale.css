@@ -1,0 +1,136 @@
+/* Shared readability settings for the Web and Windows Forms Blazor hosts. */
+body { font-size: 16px; }
+.nav-label, .eyebrow, .hero-kicker { font-size: 12px; }
+.brand { font-size: 18px; }
+.brand small { font-size: 10px; }
+.sidebar nav a { font-size: 15px; }
+.topbar>div strong, .top-pill, .text-link, .text-button { font-size: 14px; }
+.welcome-row h1, .page-title-row h1 { font-size: 32px; }
+.exam-topline h1 { font-size: 28px; }
+.welcome-row .muted, .page-title-row .muted, .muted { font-size: 15px; }
+.button { font-size: 15px; padding: 14px 19px; }
+.hero-card h2 { font-size: 29px; }
+.hero-card p, .hero-link { font-size: 14px; }
+.section-heading h2 { font-size: 22px; }
+.stat-card>span { font-size: 14px; }
+.stat-card strong { font-size: 30px; }
+.stat-card small, .quick-card small { font-size: 12px; }
+.quick-card strong { font-size: 15px; }
+.quick-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.panel h2 { font-size: 18px; }
+label { font-size: 14px; }
+input:not([type=checkbox]), select, textarea { font-size: 15px; padding: 12px 13px; }
+.bank-choice strong, .question-body { font-size: 15px; }
+.bank-choice small, .question-body small { font-size: 12px; }
+.count-badge, .nav-count { font-size: 13px; }
+.source-meta strong, .preview-stat strong { font-size: 14px; }
+.source-meta small, .source-count, .preview-stat, .preview-note { font-size: 12px; }
+.step-heading p, .pool-summary, .check-row strong { font-size: 13px; }
+.check-row small { font-size: 12px; }
+.draft-meta { font-size: 13px; }
+.draft-prompt { font-size: 18px; }
+.draft-options>span { font-size: 13px; }
+.history-head, .history-row, .student-cell strong { font-size: 13px; }
+.student-cell small { font-size: 12px; }
+.timer-box small { font-size: 11px; }
+.timer-box strong { font-size: 19px; }
+.exam-progress, .question-label { font-size: 13px; }
+.prompt-text { font-size: 24px; line-height: 1.75; }
+.answer-option { font-size: 18px; padding: 16px; }
+.option-letter { font-size: 14px; }
+.legend span, .question-nav .button { font-size: 12px; }
+.q-nav-button { font-size: 13px; }
+.result-hero h1 { font-size: 27px; }
+.result-hero .muted { font-size: 15px; }
+.review-title, .review-answer { font-size: 15px; }
+.review-correct, .review-wrong { font-size: 12px; }
+.review-neutral { margin-left: auto; border-radius: 12px; padding: 5px 8px; background: #f1f1f6; color: #74778b; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.explanation { font-size: 13px; }
+.math-inline { font-size: 1.12em; }
+.question-editor { border-top: 1px solid #ececf3; margin-top: 14px; padding-top: 15px; }
+.add-question-button { margin-top: 15px; }
+.question-row { align-items: center; }
+.edit-question-button { padding: 10px 14px; }
+.editor-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.math-toolbar { font-size: 13px; }
+.math-toolbar button { font-size: 14px; padding: 8px 10px; }
+
+.saved-exam-list { display: grid; gap: 14px; }
+.saved-exam-card { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr) auto; align-items: center; gap: 20px; }
+.saved-exam-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.saved-exam-icon { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; color: #625bd3; background: #f0efff; font-size: 23px; }
+.saved-exam-main h2 { font-size: 19px; margin: 0 0 5px; }
+.saved-exam-main .muted, .saved-exam-actions small { font-size: 13px; }
+.saved-exam-main .muted { overflow-wrap: anywhere; }
+.saved-exam-stats { display: flex; justify-content: space-between; gap: 14px; }
+.saved-exam-stats>span { display: grid; gap: 5px; }
+.saved-exam-stats small { font-size: 11px; }
+.saved-exam-stats strong { font-size: 17px; }
+.saved-exam-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 9px; }
+.saved-exam-actions small { color: #999bad; white-space: nowrap; }
+.bank-heading-actions, .management-actions, .question-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.bank-heading-actions .button, .management-actions .button, .question-actions .button { padding: 10px 13px; white-space: nowrap; }
+.danger-button { border: 1px solid #f5d4d1; background: #fff2f0; color: #b94e47; cursor: pointer; }
+.danger-button:hover { background: #ffe8e5; }
+.management-editor, .delete-confirm { border: 1px solid #e9e8f1; border-radius: 12px; background: #fafaff; padding: 16px; }
+.bank-editor, .paper-editor { margin-top: 15px; }
+.paper-editor, .paper-delete-confirm { grid-column: 1 / -1; width: 100%; }
+.paper-editor .muted { margin: 9px 0 0; }
+.management-editor .editor-actions, .delete-confirm .editor-actions { margin-top: 12px; }
+.delete-confirm { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #61536b; font-size: 14px; }
+.question-delete-confirm { grid-column: 1 / -1; width: 100%; }
+.history-head, .history-row { grid-template-columns: minmax(170px, 1.3fr) minmax(140px, 1fr) minmax(140px, .9fr) minmax(110px, .7fr) auto; }
+.history-detail-button { white-space: nowrap; padding: 10px 13px; }
+.auth-main { min-height: 100vh; display: grid; place-items: center; padding: 26px; background: #f7f8fc; }
+.auth-card { width: min(100%, 500px); padding: 34px; display: grid; gap: 15px; }
+.auth-card h1 { font-size: 30px; margin: 0; }
+.auth-card .muted { margin-top: -8px; }
+.auth-brand { padding: 0 0 12px; }
+.auth-notice { font-size: 13px; line-height: 1.6; }
+.auth-card .text-link { text-align: center; }
+.password-panel { max-width: 640px; display: grid; gap: 16px; padding: 24px; }
+.account-create-panel { padding: 24px; }
+.account-create-panel h2 { margin: 0 0 14px; }
+.account-create-panel .muted { margin: 10px 0 16px; }
+.account-list { display: grid; gap: 12px; }
+.account-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 18px; padding: 18px 22px; }
+.account-row strong, .account-row small { display: block; }
+.account-row small { margin-top: 6px; color: #898ca0; font-size: 13px; }
+.account-state, .readonly-badge { border-radius: 20px; background: #f1f0ff; color: #5c55cb; padding: 7px 11px; font-size: 12px; white-space: nowrap; }
+.account-reset-form { grid-column: 1 / -1; display: flex; align-items: end; gap: 12px; border-top: 1px solid #ececf3; padding-top: 14px; }
+.account-reset-form label { flex: 1; }
+.account-toolbar { display: flex; align-items: center; gap: 10px; }
+.account-display { color: #65687c; font-size: 14px; }
+.logout-button { border: 0; cursor: pointer; }
+
+@media(max-width: 1000px) {
+  .saved-exam-card { grid-template-columns: 1fr; }
+  .saved-exam-actions { flex-direction: row; align-items: center; justify-content: space-between; }
+  .bank-heading-actions { flex-wrap: wrap; }
+}
+
+@media(max-width: 740px) {
+  .welcome-row h1, .page-title-row h1 { font-size: 27px; }
+  .sidebar nav a { font-size: 13px; }
+  .button { font-size: 14px; }
+  .quick-grid { grid-template-columns: 1fr; }
+  .prompt-text { font-size: 21px; }
+  .answer-option { font-size: 16px; padding: 14px; }
+  .review-title, .review-answer { font-size: 14px; }
+  .exam-topline h1 { font-size: 19px; }
+  .bank-heading-actions, .management-actions, .question-actions { flex-wrap: wrap; }
+  .bank-heading-actions .button, .management-actions .button, .question-actions .button { padding: 9px 10px; }
+  .delete-confirm { align-items: flex-start; flex-direction: column; }
+  .history-detail-button { padding: 9px 10px; }
+  .history-head { display: none; }
+  .history-row { grid-template-columns: 1fr auto; }
+  .history-row .score-cell { grid-column: 1; grid-row: 2; }
+  .history-row .history-detail-button { grid-column: 2; grid-row: 2; }
+  .auth-main { padding: 16px; }
+  .auth-card { padding: 24px; }
+  .account-row { grid-template-columns: 1fr auto; }
+  .account-state { grid-column: 1; grid-row: 2; justify-self: start; }
+  .account-reset-form { flex-direction: column; align-items: stretch; }
+  .account-toolbar { gap: 6px; }
+  .account-display { display: none; }
+}

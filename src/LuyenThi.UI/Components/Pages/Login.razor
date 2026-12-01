@@ -1,0 +1,39 @@
+@page "/login"
+@inject IAuthService Authentication
+@inject IUserSession UserSession
+@inject NavigationManager Navigation
+
+<PageTitle>Đăng nhập · Luyện Thi</PageTitle>
+
+<section class="auth-card panel">
+    <a class="brand auth-brand" href="/"><span class="brand-mark">L</span><span>Luyện Thi<small>STUDY SPACE</small></span></a>
+    <span class="eyebrow">KHU VỰC QUẢN LÝ</span>
+    <h1>Đăng nhập</h1>
+    <p class="muted">Đăng nhập để quản lý ngân hàng câu hỏi, đề thi và kết quả.</p>
+    @if (!string.IsNullOrWhiteSpace(error)) { <div class="error-box">@error</div> }
+    <label>Tên đăng nhập<input @bind="username" autocomplete="username" @onkeydown="HandleEnter" /></label>
+    <label>Mật khẩu<input type="password" @bind="password" autocomplete="current-password" @onkeydown="HandleEnter" /></label>
+    <button class="button primary full" @onclick="SignIn">Đăng nhập</button>
+    <div class="notice auth-notice">Tài khoản khởi tạo: <strong>admin</strong> · Mật khẩu ban đầu: <strong>123456</strong>. Hệ thống sẽ yêu cầu đổi mật khẩu ngay lần đầu.</div>
+    <a class="text-link" href="/exams">Xem đề thi có sẵn →</a>
+</section>
+
+@code {
+    private string username = "";
+    private string password = "";
+    private string? error;
+
+    private async Task SignIn()
+    {
+        try
+        {
+            var user = await Authentication.AuthenticateAsync(username, password);
+            if (user is null) { error = "Tên đăng nhập hoặc mật khẩu chưa đúng."; return; }
+            UserSession.SignIn(user);
+            Navigation.NavigateTo(user.MustChangePassword ? "/account/password" : "/");
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private Task HandleEnter(KeyboardEventArgs args) => args.Key == "Enter" ? SignIn() : Task.CompletedTask;
+}

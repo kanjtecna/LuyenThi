@@ -1,0 +1,26 @@
+@page "/ai-review"
+@inject IExamService Exams
+@inject IUserSession UserSession
+
+<PageTitle>Duyệt câu hỏi AI · Luyện Thi</PageTitle>
+<div class="page-title-row"><div><span class="eyebrow">TRỢ LÝ SOẠN ĐỀ</span><h1>Duyệt câu hỏi gợi ý</h1><p class="muted">Tạo bản nháp theo chủ đề, sau đó duyệt trước khi đưa vào ngân hàng.</p></div></div>
+<div class="notice">Bản chạy thử đang dùng bộ sinh câu hỏi minh họa cục bộ. Có thể thay bằng nhà cung cấp AI thật qua <code>IQuestionGenerator</code> mà không đổi UI hoặc nghiệp vụ.</div>
+@if (!string.IsNullOrWhiteSpace(error)) { <div class="error-box">@error</div> }
+<section class="panel generate-panel"><div><span class="eyebrow">TẠO BẢN NHÁP</span><h2>Chọn danh sách và số lượng</h2><p class="muted">Câu hỏi mới sẽ xuất hiện ở trạng thái chờ duyệt.</p></div><div class="generate-controls">@if (EditableBanks.Count > 0) { <label>Danh sách<select @bind="bankId">@foreach (var bank in EditableBanks) { <option value="@bank.Id">@bank.Name · @bank.Topic</option> }</select></label><label>Số câu<input type="number" min="1" max="20" @bind="count" /></label><button class="button primary" @onclick="Generate">✦ Tạo gợi ý</button> } else { <p class="muted">Bạn cần có ngân hàng câu hỏi của mình để tạo câu hỏi AI.</p> }</div></section>
+<div class="section-heading compact"><div><span class="eyebrow">HỘP DUYỆT</span><h2>Đang chờ xử lý <span class="count-badge">@Pending.Count</span></h2></div></div>
+@if (Pending.Count == 0) { <div class="empty-state panel">Chưa có câu hỏi chờ duyệt. Tạo một nhóm gợi ý để bắt đầu.</div> }
+@foreach (var draft in Pending) { var bank = state!.Banks.FirstOrDefault(b => b.Id == draft.BankId); <article class="draft-card panel"><div class="draft-meta"><span class="status-chip">CHỜ DUYỆT</span><span>@bank?.Name</span></div><div class="draft-prompt"><MathText Value="@draft.Question.Prompt"/></div><div class="draft-options">@foreach (var (option, i) in draft.Question.Options.Select((o, i) => (o, i))) { <span class="@(i == draft.Question.CorrectOptionIndex ? "correct" : "")">@((char)('A' + i)). <MathText Value="@option"/></span> }</div>@if (!string.IsNullOrWhiteSpace(draft.Question.Explanation)) { <p class="explanation">Giải thích: @draft.Question.Explanation</p> }<div class="draft-actions"><button class="button secondary" @onclick="() => Review(draft.Id, false)">Bỏ qua</button><button class="button primary" @onclick="() => Review(draft.Id, true)">✓ Chấp nhận vào danh sách</button></div></article> }
+
+@code {
+    private AppState? state;
+    private Guid bankId;
+    private int count = 3;
+    private string? error;
+    private Guid ActorId => UserSession.CurrentUser!.Id;
+    private List<QuestionBank> EditableBanks => state?.Banks.Where(bank => UserSession.CanManage(bank.OwnerId)).ToList() ?? [];
+    private List<AiQuestionDraft> Pending => state?.AiDrafts.Where(d => d.ReviewState == "Pending").ToList() ?? [];
+    protected override async Task OnInitializedAsync() { state = await Exams.GetStateAsync(ActorId); bankId = EditableBanks.FirstOrDefault()?.Id ?? Guid.Empty; }
+    private async Task Reload() => state = await Exams.GetStateAsync(ActorId);
+    private async Task Generate() { try { await Exams.GenerateAiDraftsAsync(ActorId, bankId, count); error = null; await Reload(); } catch (Exception ex) { error = ex.Message; } }
+    private async Task Review(Guid id, bool accept) { try { await Exams.ReviewAiDraftAsync(ActorId, id, accept); await Reload(); } catch (Exception ex) { error = ex.Message; } }
+}

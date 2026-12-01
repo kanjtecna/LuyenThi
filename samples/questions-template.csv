@@ -1,0 +1,3 @@
+Prompt,OptionA,OptionB,OptionC,OptionD,CorrectIndex,Explanation
+"Tính $\frac{1}{2} + \frac{1}{4}$. ",1/2,3/4,3/8,1,1,"Quy đồng mẫu số 4 rồi cộng hai tử số."
+"Giải phương trình 2x + 3 = 11.",x = 3,x = 4,x = 5,x = 7,1,"Chuyển vế được 2x = 8 nên x = 4."

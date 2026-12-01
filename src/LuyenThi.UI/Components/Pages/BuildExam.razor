@@ -1,0 +1,33 @@
+@page "/build"
+@inject IExamService Exams
+@inject IUserSession UserSession
+@inject NavigationManager Navigation
+
+<PageTitle>Tạo đề thi · Luyện Thi</PageTitle>
+<div class="page-title-row"><div><span class="eyebrow">THIẾT KẾ BỘ ĐỀ</span><h1>Tạo đề thi</h1><p class="muted">Phối trộn câu hỏi từ một hoặc nhiều danh sách theo cách bạn muốn.</p></div></div>
+@if (!string.IsNullOrWhiteSpace(error)) { <div class="error-box">@error</div> }
+<div class="builder-layout"><section class="panel builder-panel"><div class="step-heading"><span>01</span><div><h2>Chọn nguồn câu hỏi</h2><p>Chọn các danh sách muốn phối trộn vào đề.</p></div></div>
+@if (state?.Banks.Count > 0) { @foreach (var bank in state.Banks) { <label class="source-option"><input type="checkbox" checked="@selectedBanks.Contains(bank.Id)" @onchange="e => ToggleBank(bank.Id, e)"/><span class="source-icon">▤</span><span class="source-meta"><strong>@bank.Name</strong><small>@bank.Topic</small></span><span class="source-count">@bank.Questions.Count câu</span></label> } } else { <div class="empty-inline">Tạo danh sách câu hỏi trước để bắt đầu.</div> }
+<div class="pool-summary"><span>Tổng số câu có thể chọn</span><strong>@AvailableQuestions</strong></div>
+<div class="step-heading later"><span>02</span><div><h2>Cấu hình đề thi</h2><p>Điều chỉnh số câu, thang điểm và thời gian.</p></div></div>
+<label>Tên đề<input @bind="name" placeholder="Ví dụ: Ôn tập Toán - tuần 1" /></label>
+<div class="form-grid three"><label>Số câu hỏi<input type="number" min="1" max="200" @bind="questionCount" /></label><label>Điểm mỗi câu<input type="number" min="0.01" step="0.25" @bind="points" /></label><label>Thời gian (phút)<input type="number" min="1" max="300" @bind="minutes" /></label></div>
+<label class="check-row"><input type="checkbox" @bind="shuffle"/><span><strong>Trộn thứ tự câu hỏi</strong><small>Lấy ngẫu nhiên câu trong nguồn đã chọn.</small></span></label>
+<button class="button primary full" @onclick="CreatePaper">Tạo và lưu đề thi <span>→</span></button>
+</section>
+<aside class="panel preview-panel"><span class="eyebrow">XEM TRƯỚC</span><h2>@(string.IsNullOrWhiteSpace(name) ? "Đề luyện tập mới" : name)</h2><div class="preview-stat"><span>Số câu</span><strong>@questionCount</strong></div><div class="preview-stat"><span>Điểm tối đa</span><strong>@(questionCount * points)</strong></div><div class="preview-stat"><span>Thời gian</span><strong>@minutes phút</strong></div><div class="preview-divider"></div><p class="muted">Đề sẽ được lưu lại để bạn có thể làm nhiều lượt và theo dõi kết quả.</p><div class="preview-note">✦ Câu hỏi được lấy từ @selectedBanks.Count danh sách đã chọn.</div></aside></div>
+
+@code {
+    private AppState? state;
+    private readonly HashSet<Guid> selectedBanks = [];
+    private string name = "";
+    private int questionCount = 10;
+    private decimal points = 1m;
+    private int minutes = 20;
+    private bool shuffle = true;
+    private string? error;
+    private int AvailableQuestions => state?.Banks.Where(b => selectedBanks.Contains(b.Id)).Sum(b => b.Questions.Count) ?? 0;
+    protected override async Task OnInitializedAsync() { state = await Exams.GetStateAsync(UserSession.CurrentUser!.Id); if (state.Banks.Count > 0) selectedBanks.Add(state.Banks[0].Id); }
+    private void ToggleBank(Guid id, ChangeEventArgs e) { if (e.Value is true || string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase)) selectedBanks.Add(id); else selectedBanks.Remove(id); }
+    private async Task CreatePaper() { try { var id = await Exams.CreatePaperAsync(UserSession.CurrentUser!.Id, new PaperSetup(name, selectedBanks.ToList(), questionCount, points, minutes, shuffle)); error = null; Navigation.NavigateTo($"/exams?created={id}"); } catch (Exception ex) { error = ex.Message; } }
+}

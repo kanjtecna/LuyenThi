@@ -1,0 +1,378 @@
+@page "/banks"
+@inject IExamService Exams
+@inject IUserSession UserSession
+
+<PageTitle>Ngân hàng câu hỏi · Luyện Thi</PageTitle>
+
+<div class="page-title-row">
+    <div>
+        <span class="eyebrow">THƯ VIỆN HỌC TẬP</span>
+        <h1>Ngân hàng câu hỏi</h1>
+        <p class="muted">Tổ chức câu hỏi theo chủ đề và nhập nhanh từ tệp CSV.</p>
+    </div>
+    <button class="button primary" @onclick="() => showCreate = !showCreate">＋ Danh sách mới</button>
+</div>
+
+@if (message is not null) { <div class="notice">@message</div> }
+@if (!string.IsNullOrWhiteSpace(error)) { <div class="error-box">@error</div> }
+
+@if (showCreate)
+{
+    <section class="panel form-panel">
+        <h2>Tạo danh sách câu hỏi</h2>
+        <div class="form-grid">
+            <label>Tên danh sách<input @bind="bankName" placeholder="Ví dụ: Đại số lớp 9" /></label>
+            <label>Chủ đề<input @bind="topic" placeholder="Ví dụ: Toán học" /></label>
+        </div>
+        <button class="button primary" @onclick="CreateBank">Tạo danh sách</button>
+    </section>
+}
+
+<div class="bank-layout">
+    <aside class="bank-list panel">
+        <div class="panel-heading">
+            <h2>Danh sách của bạn</h2>
+            <span>@(state?.Banks.Count ?? 0)</span>
+        </div>
+        @if (state?.Banks.Count > 0)
+        {
+            @foreach (var bank in state.Banks)
+            {
+                <button class="bank-choice @(bank.Id == selectedBankId ? "selected" : "")" @onclick="() => SelectBank(bank.Id)">
+                    <span class="bank-symbol">▤</span>
+                    <span><strong>@bank.Name</strong><small>@bank.Topic · @bank.Questions.Count câu</small></span>
+                    <span class="bank-arrow">›</span>
+                </button>
+            }
+        }
+    </aside>
+
+    <div class="bank-detail">
+        @if (selectedBank is not null)
+        {
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">@selectedBank.Topic</span><h2>@selectedBank.Name</h2></div>
+                    <div class="bank-heading-actions">
+                        <span class="count-badge">@selectedBank.Questions.Count câu</span>
+                        @if (UserSession.CanManage(selectedBank.OwnerId))
+                        {
+                            <button class="button secondary" @onclick="() => BeginEditBank(selectedBank)">Sửa danh sách</button>
+                            <button class="button danger-button" @onclick="() => RequestDeleteBank(selectedBank.Id)">Xóa danh sách</button>
+                        }
+                        else
+                        {
+                            <span class="readonly-badge">Chỉ xem</span>
+                        }
+                    </div>
+                </div>
+
+                @if (editingBankId == selectedBank.Id)
+                {
+                    <div class="management-editor bank-editor">
+                        <div class="form-grid">
+                            <label>Tên danh sách<input @bind="editBankName" /></label>
+                            <label>Chủ đề<input @bind="editBankTopic" /></label>
+                        </div>
+                        <div class="editor-actions">
+                            <button class="button secondary" @onclick="CancelEditBank">Hủy</button>
+                            <button class="button primary" @onclick="SaveBank">Lưu thay đổi</button>
+                        </div>
+                    </div>
+                }
+
+                @if (pendingDeleteBankId == selectedBank.Id)
+                {
+                    <div class="delete-confirm">
+                        <span>Xóa danh sách và câu hỏi gốc? Các đề đã lưu vẫn giữ bản sao câu hỏi.</span>
+                        <div class="editor-actions">
+                            <button class="button secondary" @onclick="CancelDeleteBank">Hủy</button>
+                            <button class="button danger-button" @onclick="DeleteBank">Xóa danh sách</button>
+                        </div>
+                    </div>
+                }
+
+                <details class="import-box">
+                    <summary>Nhập câu hỏi từ CSV</summary>
+                    <p class="muted">Cột: Prompt, OptionA, OptionB, OptionC, OptionD, CorrectIndex (đánh số từ 0), Explanation. Dùng UTF-8.</p>
+                    <InputFile OnChange="ImportCsv" accept=".csv,text/csv" />
+                </details>
+
+                @if (showQuestionForm)
+                {
+                    <div class="question-editor">
+                        <div class="panel-heading">
+                            <h2>@(editingQuestionId is null ? "Tạo câu hỏi" : "Sửa câu hỏi")</h2>
+                            <button class="text-button" @onclick="CancelQuestion">Đóng</button>
+                        </div>
+                        <div class="math-toolbar">
+                            <span>Chèn ký hiệu:</span>
+                            <button @onclick="InsertFraction">a⁄b</button>
+                            <button @onclick="InsertSquareRoot">√x</button>
+                            <button @onclick="InsertMultiply">×</button>
+                            <button @onclick="InsertPi">π</button>
+                            <button @onclick="InsertLessEqual">≤</button>
+                        </div>
+                        <label>Nội dung câu hỏi<textarea @bind="draftPrompt" rows="3" placeholder="Ví dụ: Tính $\frac{1}{2} + \frac{1}{4}$"></textarea></label>
+                        <div class="answer-grid">
+                            @for (var i = 0; i < options.Length; i++)
+                            {
+                                var index = i;
+                                <label>Phương án @(i + 1)<input @bind="options[index]" /></label>
+                            }
+                        </div>
+                        @if (options.Length < 4)
+                        {
+                            <button class="text-button add-option-button" @onclick="AddOption">＋ Thêm phương án</button>
+                        }
+                        <label>Đáp án đúng
+                            <select @bind="correctIndex">
+                                @for (var i = 0; i < options.Length; i++)
+                                {
+                                    <option value="@i">Phương án @(i + 1)</option>
+                                }
+                            </select>
+                        </label>
+                        <label>Giải thích (không bắt buộc)<textarea @bind="explanation" rows="2"></textarea></label>
+                        <div class="editor-actions">
+                            <button class="button secondary" @onclick="CancelQuestion">Hủy</button>
+                            <button class="button primary" @onclick="SaveQuestion">@(editingQuestionId is null ? "Lưu câu hỏi" : "Lưu thay đổi")</button>
+                        </div>
+                    </div>
+                }
+                else if (UserSession.CanManage(selectedBank.OwnerId))
+                {
+                    <button class="button secondary add-question-button" @onclick="BeginAddQuestion">＋ Tạo câu hỏi thủ công</button>
+                }
+            </section>
+
+            <section class="question-list">
+                @foreach (var (question, i) in selectedBank.Questions.Select((q, i) => (q, i)))
+                {
+                    <article class="question-row">
+                        <span class="question-number">@(i + 1)</span>
+                        <div class="question-body">
+                            <MathText Value="@question.Prompt" />
+                            <small>@question.Options.Count phương án · đáp án @((char)('A' + question.CorrectOptionIndex))</small>
+                        </div>
+                        @if (!UserSession.CanManage(selectedBank.OwnerId))
+                        {
+                            <span class="readonly-badge">Chỉ xem</span>
+                        }
+                        else if (pendingDeleteQuestionId == question.Id)
+                        {
+                            <div class="delete-confirm question-delete-confirm">
+                                <span>Xóa câu hỏi gốc? Đề đã lưu vẫn giữ câu hỏi này.</span>
+                                <div class="editor-actions">
+                                    <button class="button secondary" @onclick="CancelDeleteQuestion">Hủy</button>
+                                    <button class="button danger-button" @onclick="DeleteQuestion">Xóa</button>
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="question-actions">
+                                <button class="button secondary edit-question-button" @onclick="() => BeginEditQuestion(question)">Sửa</button>
+                                <button class="button danger-button" @onclick="() => RequestDeleteQuestion(question.Id)">Xóa</button>
+                            </div>
+                        }
+                    </article>
+                }
+            </section>
+        }
+        else
+        {
+            <section class="empty-state panel">Chưa có danh sách câu hỏi.</section>
+        }
+    </div>
+</div>
+
+@code {
+    private AppState? state;
+    private Guid selectedBankId;
+    private Guid? editingBankId;
+    private Guid? pendingDeleteBankId;
+    private Guid? pendingDeleteQuestionId;
+    private Guid? editingQuestionId;
+    private string bankName = "";
+    private string topic = "";
+    private string editBankName = "";
+    private string editBankTopic = "";
+    private string? message;
+    private string? error;
+    private bool showCreate;
+    private bool showQuestionForm;
+    private string draftPrompt = "";
+    private string explanation = "";
+    private string[] options = ["", "", "", ""];
+    private int correctIndex;
+    private QuestionBank? selectedBank => state?.Banks.FirstOrDefault(b => b.Id == selectedBankId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        state = await Exams.GetStateAsync(ActorId);
+        selectedBankId = state.Banks.FirstOrDefault()?.Id ?? Guid.Empty;
+    }
+
+    private void InsertFraction() => draftPrompt += @"\frac{}{}";
+    private void InsertSquareRoot() => draftPrompt += @"\sqrt{}";
+    private void InsertMultiply() => draftPrompt += @"\times";
+    private void InsertPi() => draftPrompt += @"\pi";
+    private void InsertLessEqual() => draftPrompt += "≤";
+    private Guid ActorId => UserSession.CurrentUser!.Id;
+    private async Task Reload() => state = await Exams.GetStateAsync(ActorId);
+
+    private async Task CreateBank()
+    {
+        try
+        {
+            selectedBankId = await Exams.CreateBankAsync(ActorId, bankName, topic);
+            bankName = topic = "";
+            showCreate = false;
+            message = "Đã tạo danh sách câu hỏi.";
+            error = null;
+            await Reload();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private void SelectBank(Guid id)
+    {
+        selectedBankId = id;
+        CancelEditBank();
+        CancelDeleteBank();
+        CancelDeleteQuestion();
+        CancelQuestion();
+        error = message = null;
+    }
+
+    private void BeginEditBank(QuestionBank bank)
+    {
+        editingBankId = bank.Id;
+        editBankName = bank.Name;
+        editBankTopic = bank.Topic;
+        pendingDeleteBankId = null;
+        error = null;
+    }
+
+    private void CancelEditBank() => editingBankId = null;
+    private void RequestDeleteBank(Guid bankId) { pendingDeleteBankId = bankId; editingBankId = null; error = null; }
+    private void CancelDeleteBank() => pendingDeleteBankId = null;
+
+    private async Task SaveBank()
+    {
+        if (editingBankId is not Guid bankId) return;
+        try
+        {
+            await Exams.UpdateBankAsync(ActorId, bankId, editBankName, editBankTopic);
+            editingBankId = null;
+            message = "Đã lưu thay đổi danh sách.";
+            error = null;
+            await Reload();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task DeleteBank()
+    {
+        if (pendingDeleteBankId is not Guid bankId) return;
+        try
+        {
+            await Exams.DeleteBankAsync(ActorId, bankId);
+            pendingDeleteBankId = null;
+            CancelQuestion();
+            await Reload();
+            selectedBankId = state?.Banks.FirstOrDefault()?.Id ?? Guid.Empty;
+            message = "Đã xóa danh sách câu hỏi. Các đề đã lưu vẫn giữ bản sao nội dung.";
+            error = null;
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private void BeginAddQuestion()
+    {
+        ResetQuestionFields();
+        showQuestionForm = true;
+    }
+
+    private void BeginEditQuestion(Question question)
+    {
+        editingQuestionId = question.Id;
+        draftPrompt = question.Prompt;
+        options = question.Options.ToArray();
+        correctIndex = question.CorrectOptionIndex;
+        explanation = question.Explanation;
+        showQuestionForm = true;
+        error = null;
+    }
+
+    private void AddOption() => options = [.. options, ""];
+
+    private void RequestDeleteQuestion(Guid questionId) { pendingDeleteQuestionId = questionId; error = null; }
+    private void CancelDeleteQuestion() => pendingDeleteQuestionId = null;
+
+    private async Task DeleteQuestion()
+    {
+        if (pendingDeleteQuestionId is not Guid questionId) return;
+        try
+        {
+            await Exams.DeleteQuestionAsync(ActorId, selectedBankId, questionId);
+            pendingDeleteQuestionId = null;
+            message = "Đã xóa câu hỏi khỏi ngân hàng. Các đề đã lưu vẫn giữ bản sao câu hỏi.";
+            error = null;
+            await Reload();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task SaveQuestion()
+    {
+        try
+        {
+            var question = new Question
+            {
+                Id = editingQuestionId ?? Guid.NewGuid(),
+                Prompt = draftPrompt,
+                Options = options.ToList(),
+                CorrectOptionIndex = correctIndex,
+                Explanation = explanation
+            };
+            if (editingQuestionId is null) await Exams.AddQuestionAsync(ActorId, selectedBankId, question);
+            else await Exams.UpdateQuestionAsync(ActorId, selectedBankId, question);
+            message = editingQuestionId is null ? "Đã thêm câu hỏi vào danh sách." : "Đã lưu thay đổi câu hỏi.";
+            error = null;
+            CancelQuestion();
+            await Reload();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private void CancelQuestion()
+    {
+        showQuestionForm = false;
+        editingQuestionId = null;
+        ResetQuestionFields();
+    }
+
+    private void ResetQuestionFields()
+    {
+        draftPrompt = "";
+        explanation = "";
+        options = ["", "", "", ""];
+        correctIndex = 0;
+    }
+
+    private async Task ImportCsv(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            await using var stream = args.File.OpenReadStream(5_000_000);
+            using var reader = new StreamReader(stream);
+            var count = await Exams.ImportQuestionsAsync(ActorId, selectedBankId, await reader.ReadToEndAsync());
+            message = $"Đã nhập {count} câu hỏi.";
+            error = null;
+            await Reload();
+        }
+        catch (Exception ex) { error = $"Không thể nhập tệp: {ex.Message}"; }
+    }
+}

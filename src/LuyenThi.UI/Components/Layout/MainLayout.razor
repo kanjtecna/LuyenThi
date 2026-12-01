@@ -1,0 +1,118 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject IUserSession UserSession
+
+@if (loginMode)
+{
+    <main class="auth-main">@Body</main>
+}
+else if (takingExam)
+{
+    <main class="exam-main"><div class="exam-page-content">@Body</div></main>
+}
+else
+{
+    <div class="app-shell">
+        <aside class="sidebar">
+            <a class="brand" href="/"><span class="brand-mark">L</span><span>Luyện Thi<small>STUDY SPACE</small></span></a>
+            <div class="nav-label">KHÔNG GIAN HỌC TẬP</div>
+            <nav>
+                @if (UserSession.CurrentUser is not null)
+                {
+                    <NavLink href="/" Match="NavLinkMatch.All"><span>⌂</span>Tổng quan</NavLink>
+                    <NavLink href="/banks"><span>▤</span>Ngân hàng câu hỏi</NavLink>
+                    <NavLink href="/build"><span>▦</span>Tạo đề thi</NavLink>
+                    <NavLink href="/ai-review"><span>✦</span>Duyệt câu hỏi AI</NavLink>
+                    <NavLink href="/history"><span>◷</span>Lịch sử & thống kê</NavLink>
+                    @if (UserSession.IsAdministrator)
+                    {
+                        <NavLink href="/accounts"><span>♙</span>Tài khoản</NavLink>
+                    }
+                }
+                <NavLink href="/exams"><span>▣</span>Đề thi có sẵn</NavLink>
+                @if (UserSession.CurrentUser is null)
+                {
+                    <NavLink href="/login"><span>↪</span>Đăng nhập</NavLink>
+                }
+            </nav>
+            <div class="sidebar-foot">
+                <div class="avatar">@(UserSession.CurrentUser is null ? "LT" : Initials(UserSession.CurrentUser.DisplayName))</div>
+                <div><strong>@(UserSession.CurrentUser?.DisplayName ?? "Góc học tập")</strong><small>@(UserSession.CurrentUser?.Role == AccountRole.Admin ? "Quản trị viên" : UserSession.CurrentUser?.Role == AccountRole.Teacher ? "Giáo viên" : "Đề thi công khai")</small></div>
+            </div>
+        </aside>
+        <main class="main-area">
+            <header class="topbar">
+                <div><span class="eyebrow">KHÔNG GIAN HỌC TẬP</span><strong>Học tập chủ động, tiến bộ mỗi ngày</strong></div>
+                @if (UserSession.CurrentUser is { } user)
+                {
+                    <div class="account-toolbar">
+                        <span class="account-display">@user.DisplayName</span>
+                        <a class="top-pill" href="/account/password">Tài khoản</a>
+                        <button class="top-pill logout-button" @onclick="Logout">Đăng xuất</button>
+                    </div>
+                }
+                else
+                {
+                    <a class="top-pill" href="/login">Đăng nhập quản lý</a>
+                }
+            </header>
+            <div class="page-content">@Body</div>
+        </main>
+    </div>
+}
+
+@code {
+    private bool takingExam;
+    private bool loginMode;
+
+    protected override void OnInitialized()
+    {
+        UpdateMode(Navigation.Uri);
+        Navigation.LocationChanged += LocationChanged;
+    }
+
+    private void LocationChanged(object? sender, LocationChangedEventArgs args)
+        => _ = InvokeAsync(() => { UpdateMode(args.Location); StateHasChanged(); });
+
+    private void UpdateMode(string uri)
+    {
+        var path = new Uri(uri).AbsolutePath;
+        loginMode = path.Equals("/login", StringComparison.OrdinalIgnoreCase);
+        takingExam = path.StartsWith("/take/", StringComparison.OrdinalIgnoreCase);
+
+        if (loginMode)
+        {
+            if (UserSession.CurrentUser is { } signedIn)
+                Navigation.NavigateTo(signedIn.MustChangePassword ? "/account/password" : "/", replace: true);
+            return;
+        }
+
+        if (UserSession.CurrentUser is null)
+        {
+            if (takingExam || path.Equals("/exams", StringComparison.OrdinalIgnoreCase)) return;
+            Navigation.NavigateTo("/login", replace: true);
+            return;
+        }
+
+        if (UserSession.CurrentUser.MustChangePassword && !path.Equals("/account/password", StringComparison.OrdinalIgnoreCase))
+        {
+            Navigation.NavigateTo("/account/password", replace: true);
+            return;
+        }
+
+        if (path.Equals("/accounts", StringComparison.OrdinalIgnoreCase) && !UserSession.IsAdministrator)
+            Navigation.NavigateTo("/", replace: true);
+    }
+
+    private void Logout()
+    {
+        UserSession.SignOut();
+        Navigation.NavigateTo("/login", replace: true);
+    }
+
+    private static string Initials(string name)
+        => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeLast(2).Select(part => char.ToUpperInvariant(part[0])));
+
+    public void Dispose() => Navigation.LocationChanged -= LocationChanged;
+}

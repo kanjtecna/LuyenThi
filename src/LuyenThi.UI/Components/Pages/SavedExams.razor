@@ -1,0 +1,172 @@
+@page "/exams"
+@inject IExamService Exams
+@inject IUserSession UserSession
+
+<PageTitle>Đề thi có sẵn · Luyện Thi</PageTitle>
+
+<div class="page-title-row">
+    <div>
+        <span class="eyebrow">THƯ VIỆN ĐỀ THI</span>
+        <h1>Đề thi có sẵn</h1>
+        <p class="muted">Các đề đã lưu có thể được mở nhiều lần để học sinh và người dùng khác làm bài.</p>
+    </div>
+    @if (UserSession.CurrentUser is not null) { <a class="button primary" href="/build">＋ Tạo đề mới</a> }
+    else { <a class="button secondary" href="/login">Đăng nhập để tạo đề</a> }
+</div>
+
+@if (noticeMessage is not null)
+{
+    <div class="notice">@noticeMessage</div>
+}
+else if (CreatedPaperId is Guid createdId && state?.Papers.Any(p => p.Id == createdId) == true)
+{
+    <div class="notice">Đề thi đã được lưu. Người khác có thể chọn đề này trong thư viện để bắt đầu làm bài.</div>
+}
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="error-box">@error</div>
+}
+
+@if (state is null)
+{
+    <div class="panel empty-state">Đang tải danh sách đề thi…</div>
+}
+else if (SavedPapers.Count == 0)
+{
+    <div class="panel empty-state">
+        <h2>Chưa có đề thi được lưu</h2>
+        <p class="muted">Tạo đề từ một hoặc nhiều ngân hàng câu hỏi. Đề sẽ xuất hiện tại đây để mọi người có thể làm.</p>
+        @if (UserSession.CurrentUser is not null) { <a class="button primary" href="/build">Tạo đề thi đầu tiên</a> }
+        else { <a class="button primary" href="/login">Đăng nhập để tạo đề</a> }
+    </div>
+}
+else
+{
+    <div class="saved-exam-list">
+        @foreach (var paper in SavedPapers)
+        {
+            var sourceNames = paper.SourceBankIds
+                .Select(id => state.Banks.FirstOrDefault(bank => bank.Id == id)?.Name)
+                .Where(name => !string.IsNullOrWhiteSpace(name));
+
+            <article class="panel saved-exam-card">
+                <div class="saved-exam-main">
+                    <span class="saved-exam-icon">▦</span>
+                    <div>
+                        <h2>@paper.Name</h2>
+                        <p class="muted">@string.Join(" · ", sourceNames)</p>
+                    </div>
+                </div>
+                <div class="saved-exam-stats">
+                    <span><small>SỐ CÂU</small><strong>@paper.Questions.Count</strong></span>
+                    <span><small>THỜI GIAN</small><strong>@paper.DurationMinutes phút</strong></span>
+                    <span><small>ĐIỂM TỐI ĐA</small><strong>@paper.Questions.Sum(question => question.Points).ToString("0.##")</strong></span>
+                </div>
+                <div class="saved-exam-actions">
+                    <small>Tạo @paper.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small>
+                    <div class="management-actions">
+                        @if (UserSession.CanManage(paper.OwnerId))
+                        {
+                            <button class="button secondary" @onclick="() => BeginEdit(paper)">Sửa</button>
+                        }
+                        <a class="button primary" href="@($"/take/{paper.Id}")">Làm đề →</a>
+                        @if (UserSession.CanManage(paper.OwnerId))
+                        {
+                            <button class="button danger-button" @onclick="() => RequestDelete(paper.Id)">Xóa</button>
+                        }
+                    </div>
+                </div>
+
+                @if (editingPaperId == paper.Id)
+                {
+                    <div class="management-editor paper-editor">
+                        <div class="form-grid">
+                            <label>Tên đề thi<input @bind="editPaperName" /></label>
+                            <label>Thời gian (phút)<input type="number" min="1" max="300" @bind="editDurationMinutes" /></label>
+                        </div>
+                        <p class="muted">Nội dung câu hỏi và đáp án đã lưu của đề được giữ nguyên.</p>
+                        <div class="editor-actions">
+                            <button class="button secondary" @onclick="CancelEdit">Hủy</button>
+                            <button class="button primary" @onclick="SavePaper">Lưu thay đổi</button>
+                        </div>
+                    </div>
+                }
+
+                @if (pendingDeletePaperId == paper.Id)
+                {
+                    <div class="delete-confirm paper-delete-confirm">
+                        <span>Ẩn đề khỏi thư viện? Lịch sử và chi tiết các bài đã làm vẫn được giữ lại.</span>
+                        <div class="editor-actions">
+                            <button class="button secondary" @onclick="CancelDelete">Hủy</button>
+                            <button class="button danger-button" @onclick="DeletePaper">Xóa khỏi thư viện</button>
+                        </div>
+                    </div>
+                }
+            </article>
+        }
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "created")]
+    public Guid? CreatedPaperId { get; set; }
+
+    private AppState? state;
+    private Guid? editingPaperId;
+    private Guid? pendingDeletePaperId;
+    private string editPaperName = "";
+    private int editDurationMinutes = 30;
+    private string? noticeMessage;
+    private string? error;
+
+    private List<ExamPaper> SavedPapers => state?.Papers
+        .Where(paper => !paper.IsArchived)
+        .OrderByDescending(paper => paper.CreatedAt)
+        .ToList() ?? [];
+
+    protected override async Task OnInitializedAsync()
+        => state = await Exams.GetPublicCatalogAsync();
+
+    private void BeginEdit(ExamPaper paper)
+    {
+        editingPaperId = paper.Id;
+        pendingDeletePaperId = null;
+        editPaperName = paper.Name;
+        editDurationMinutes = paper.DurationMinutes;
+        error = null;
+    }
+
+    private void CancelEdit() => editingPaperId = null;
+    private void RequestDelete(Guid paperId) { pendingDeletePaperId = paperId; editingPaperId = null; error = null; }
+    private void CancelDelete() => pendingDeletePaperId = null;
+
+    private async Task SavePaper()
+    {
+        if (editingPaperId is not Guid paperId) return;
+        try
+        {
+            if (UserSession.CurrentUser is not { } user) throw new UnauthorizedAccessException("Vui lòng đăng nhập lại.");
+            await Exams.UpdatePaperAsync(user.Id, paperId, editPaperName, editDurationMinutes);
+            editingPaperId = null;
+            noticeMessage = "Đã lưu thay đổi đề thi.";
+            error = null;
+            state = await Exams.GetPublicCatalogAsync();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task DeletePaper()
+    {
+        if (pendingDeletePaperId is not Guid paperId) return;
+        try
+        {
+            if (UserSession.CurrentUser is not { } user) throw new UnauthorizedAccessException("Vui lòng đăng nhập lại.");
+            await Exams.DeletePaperAsync(user.Id, paperId);
+            pendingDeletePaperId = null;
+            noticeMessage = "Đã xóa đề khỏi thư viện. Lịch sử làm bài vẫn được lưu.";
+            error = null;
+            state = await Exams.GetPublicCatalogAsync();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+}
