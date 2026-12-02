@@ -27,7 +27,12 @@
     private bool shuffle = true;
     private string? error;
     private int AvailableQuestions => state?.Banks.Where(b => selectedBanks.Contains(b.Id)).Sum(b => b.Questions.Count) ?? 0;
-    protected override async Task OnInitializedAsync() { state = await Exams.GetStateAsync(UserSession.CurrentUser!.Id); if (state.Banks.Count > 0) selectedBanks.Add(state.Banks[0].Id); }
+    protected override async Task OnInitializedAsync()
+    {
+        if (UserSession.CurrentUser is not { MustChangePassword: false } user) return;
+        state = await Exams.GetStateAsync(user.Id);
+        if (state.Banks.Count > 0) selectedBanks.Add(state.Banks[0].Id);
+    }
     private void ToggleBank(Guid id, ChangeEventArgs e) { if (e.Value is true || string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase)) selectedBanks.Add(id); else selectedBanks.Remove(id); }
     private async Task CreatePaper() { try { var id = await Exams.CreatePaperAsync(UserSession.CurrentUser!.Id, new PaperSetup(name, selectedBanks.ToList(), questionCount, points, minutes, shuffle)); error = null; Navigation.NavigateTo($"/exams?created={id}"); } catch (Exception ex) { error = ex.Message; } }
 }

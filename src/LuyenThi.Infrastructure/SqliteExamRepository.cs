@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using LuyenThi.Access;
 using LuyenThi.Application;
 using LuyenThi.Domain;
 using Microsoft.Data.Sqlite;
@@ -37,6 +36,180 @@ public sealed class SqliteExamRepository : IExamRepository
         await SaveCoreAsync(connection, state, cancellationToken);
     }
 
+    public async Task InsertBankAsync(QuestionBank bank, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await ExecuteAsync(connection, null,
+            "INSERT INTO QuestionBanks(Id, Name, Topic, OwnerId) VALUES ($id, $name, $topic, $owner);",
+            cancellationToken,
+            ("$id", Id(bank.Id)), ("$name", bank.Name), ("$topic", bank.Topic), ("$owner", bank.OwnerId is Guid owner ? Id(owner) : DBNull.Value));
+    }
+
+    public async Task UpdateBankAsync(Guid bankId, string name, string topic, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await ExecuteAsync(connection, null,
+            "UPDATE QuestionBanks SET Name = $name, Topic = $topic WHERE Id = $id;",
+            cancellationToken,
+            ("$id", Id(bankId)), ("$name", name), ("$topic", topic));
+    }
+
+    public async Task DeleteBankAsync(Guid bankId, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        await ExecuteAsync(connection, transaction, "DELETE FROM AiQuestionDrafts WHERE BankId = $id;", cancellationToken, ("$id", Id(bankId)));
+        await ExecuteAsync(connection, transaction, "DELETE FROM QuestionBanks WHERE Id = $id;", cancellationToken, ("$id", Id(bankId)));
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task InsertQuestionsAsync(Guid bankId, IReadOnlyList<Question> questions, CancellationToken cancellationToken = default)
+    {
+        if (questions.Count == 0) return;
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        foreach (var question in questions)
+            await InsertQuestionCoreAsync(connection, transaction, bankId, question, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task UpdateQuestionAsync(Question question, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await ExecuteAsync(connection, null,
+            "UPDATE Questions SET Prompt = $prompt, OptionsJson = $options, CorrectOptionIndex = $answer, Explanation = $explanation WHERE Id = $id;",
+            cancellationToken,
+            ("$id", Id(question.Id)), ("$prompt", question.Prompt), ("$options", Serialize(question.Options)),
+            ("$answer", question.CorrectOptionIndex), ("$explanation", question.Explanation));
+    }
+
+    public async Task DeleteQuestionAsync(Guid bankId, Guid questionId, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await ExecuteAsync(connection, null,
+            "DELETE FROM Questions WHERE Id = $id AND BankId = $bankId;",
+            cancellationToken,
+            ("$id", Id(questionId)), ("$bankId", Id(bankId)));
+    }
+
+    public async Task InsertPaperAsync(ExamPaper paper, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        await ExecuteAsync(connection, transaction,
+            "INSERT INTO ExamPapers(Id, Name, SourceBankIdsJson, DurationMinutes, PointsPerQuestion, CreatedAt, OwnerId, IsArchived) VALUES ($id, $name, $banks, $duration, $points, $created, $owner, $archived);",
+            cancellationToken,
+            ("$id", Id(paper.Id)), ("$name", paper.Name), ("$banks", Serialize(paper.SourceBankIds)),
+            ("$duration", paper.DurationMinutes), ("$points", Decimal(paper.PointsPerQuestion)),
+            ("$created", paper.CreatedAt.ToString("O", CultureInfo.InvariantCulture)),
+            ("$owner", paper.OwnerId is Guid owner ? Id(owner) : DBNull.Value), ("$archived", paper.IsArchived ? 1 : 0));
+        foreach (var question in paper.Questions)
+        {
+            await ExecuteAsync(connection, transaction,
+                "INSERT INTO PaperQuestions(Id, PaperId, SourceQuestionId, Prompt, OptionsJson, CorrectOptionIndex, Explanation, Points) VALUES ($id, $paperId, $sourceId, $prompt, $options, $answer, $explanation, $points);",
+                cancellationToken,
+                ("$id", Id(question.Id)), ("$paperId", Id(paper.Id)), ("$sourceId", Id(question.SourceQuestionId)),
+                ("$prompt", question.Prompt), ("$options", Serialize(question.Options)), ("$answer", question.CorrectOptionIndex),
+                ("$explanation", question.Explanation), ("$points", Decimal(question.Points)));
+        }
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task UpdatePaperAsync(Guid paperId, string name, int durationMinutes, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await ExecuteAsync(connection, null,
+            "UPDATE ExamPapers SET Name = $name, DurationMinutes = $duration WHERE Id = $id;",
+            cancellationToken,
+            ("$id", Id(paperId)), ("$name", name), ("$duration", durationMinutes));
+    }
+
+    public async Task ArchivePaperAsync(Guid paperId, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await ExecuteAsync(connection, null,
+            "UPDATE ExamPapers SET IsArchived = 1 WHERE Id = $id;",
+            cancellationToken,
+            ("$id", Id(paperId)));
+    }
+
+    public async Task InsertAttemptAsync(ExamAttempt attempt, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await ExecuteAsync(connection, null,
+            "INSERT INTO ExamAttempts(Id, PaperId, ParticipantName, ParticipantCode, ClassName, StartedAt, SubmittedAt, AnswersJson, SkippedQuestionIdsJson, Score, AccessToken) VALUES ($id, $paperId, $name, $code, $class, $started, $submitted, $answers, $skipped, $score, $token);",
+            cancellationToken,
+            ("$id", Id(attempt.Id)), ("$paperId", Id(attempt.ExamPaperId)), ("$name", attempt.ParticipantName),
+            ("$code", attempt.ParticipantCode), ("$class", attempt.ClassName),
+            ("$started", attempt.StartedAt.ToString("O", CultureInfo.InvariantCulture)),
+            ("$submitted", attempt.SubmittedAt is null ? DBNull.Value : attempt.SubmittedAt.Value.ToString("O", CultureInfo.InvariantCulture)),
+            ("$answers", Serialize(attempt.Answers)), ("$skipped", Serialize(attempt.SkippedQuestionIds)),
+            ("$score", Decimal(attempt.Score)), ("$token", attempt.AccessToken));
+    }
+
+    public async Task UpdateAttemptAsync(ExamAttempt attempt, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await ExecuteAsync(connection, null,
+            "UPDATE ExamAttempts SET SubmittedAt = $submitted, AnswersJson = $answers, SkippedQuestionIdsJson = $skipped, Score = $score WHERE Id = $id;",
+            cancellationToken,
+            ("$id", Id(attempt.Id)),
+            ("$submitted", attempt.SubmittedAt is null ? DBNull.Value : attempt.SubmittedAt.Value.ToString("O", CultureInfo.InvariantCulture)),
+            ("$answers", Serialize(attempt.Answers)), ("$skipped", Serialize(attempt.SkippedQuestionIds)),
+            ("$score", Decimal(attempt.Score)));
+    }
+
+    public async Task DeleteAttemptAsync(Guid attemptId, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await ExecuteAsync(connection, null,
+            "DELETE FROM ExamAttempts WHERE Id = $id;",
+            cancellationToken,
+            ("$id", Id(attemptId)));
+    }
+
+    public async Task InsertAiDraftsAsync(IReadOnlyList<AiQuestionDraft> drafts, CancellationToken cancellationToken = default)
+    {
+        if (drafts.Count == 0) return;
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        foreach (var draft in drafts)
+        {
+            await ExecuteAsync(connection, transaction,
+                "INSERT INTO AiQuestionDrafts(Id, BankId, QuestionJson, ReviewState) VALUES ($id, $bankId, $question, $status);",
+                cancellationToken,
+                ("$id", Id(draft.Id)), ("$bankId", Id(draft.BankId)), ("$question", Serialize(draft.Question)), ("$status", draft.ReviewState));
+        }
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task UpdateAiDraftStateAsync(Guid draftId, string reviewState, Question? acceptedQuestion = null, Guid? acceptedBankId = null, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        await ExecuteAsync(connection, transaction,
+            "UPDATE AiQuestionDrafts SET ReviewState = $status WHERE Id = $id;",
+            cancellationToken,
+            ("$id", Id(draftId)), ("$status", reviewState));
+        if (acceptedQuestion is not null && acceptedBankId is Guid bankId)
+            await InsertQuestionCoreAsync(connection, transaction, bankId, acceptedQuestion, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     private async Task EnsureInitializedAsync(CancellationToken cancellationToken)
     {
         if (initialized) return;
@@ -71,7 +244,7 @@ public sealed class SqliteExamRepository : IExamRepository
         var connection = new SqliteConnection(builder.ToString());
         await connection.OpenAsync(cancellationToken);
         await using var pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 30000;";
+        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 30000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;";
         await pragma.ExecuteNonQueryAsync(cancellationToken);
         return connection;
     }
@@ -126,11 +299,12 @@ public sealed class SqliteExamRepository : IExamRepository
                 SubmittedAt TEXT NULL,
                 AnswersJson TEXT NOT NULL,
                 SkippedQuestionIdsJson TEXT NOT NULL,
-                Score TEXT NOT NULL
+                Score TEXT NOT NULL,
+                AccessToken TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS AiQuestionDrafts (
                 Id TEXT PRIMARY KEY NOT NULL,
-                BankId TEXT NOT NULL REFERENCES QuestionBanks(Id),
+                BankId TEXT NOT NULL REFERENCES QuestionBanks(Id) ON DELETE CASCADE,
                 QuestionJson TEXT NOT NULL,
                 ReviewState TEXT NOT NULL
             );
@@ -138,7 +312,8 @@ public sealed class SqliteExamRepository : IExamRepository
         await command.ExecuteNonQueryAsync(cancellationToken);
         await EnsureColumnAsync(connection, "QuestionBanks", "OwnerId", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "ExamPapers", "OwnerId", "TEXT NULL", cancellationToken);
-        await EnsurePaperArchiveColumnAsync(connection, cancellationToken);
+        await EnsureColumnAsync(connection, "ExamPapers", "IsArchived", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await EnsureColumnAsync(connection, "ExamAttempts", "AccessToken", "TEXT NOT NULL DEFAULT ''", cancellationToken);
     }
 
     private static async Task EnsureColumnAsync(SqliteConnection connection, string tableName, string columnName, string definition, CancellationToken cancellationToken)
@@ -157,11 +332,6 @@ public sealed class SqliteExamRepository : IExamRepository
         await using var alter = connection.CreateCommand();
         alter.CommandText = $"ALTER TABLE {tableName} ADD COLUMN {columnName} {definition};";
         await alter.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    private static async Task EnsurePaperArchiveColumnAsync(SqliteConnection connection, CancellationToken cancellationToken)
-    {
-        await EnsureColumnAsync(connection, "ExamPapers", "IsArchived", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
     }
 
     private static async Task<AppState> LoadCoreAsync(SqliteConnection connection, CancellationToken cancellationToken)
@@ -211,10 +381,10 @@ public sealed class SqliteExamRepository : IExamRepository
 
         await using (var command = connection.CreateCommand())
         {
-            command.CommandText = "SELECT Id, PaperId, ParticipantName, ParticipantCode, ClassName, StartedAt, SubmittedAt, AnswersJson, SkippedQuestionIdsJson, Score FROM ExamAttempts ORDER BY rowid;";
+            command.CommandText = "SELECT Id, PaperId, ParticipantName, ParticipantCode, ClassName, StartedAt, SubmittedAt, AnswersJson, SkippedQuestionIdsJson, Score, AccessToken FROM ExamAttempts ORDER BY rowid;";
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
-                state.Attempts.Add(new ExamAttempt { Id = Guid.Parse(reader.GetString(0)), ExamPaperId = Guid.Parse(reader.GetString(1)), ParticipantName = reader.GetString(2), ParticipantCode = reader.GetString(3), ClassName = reader.GetString(4), StartedAt = DateTimeOffset.Parse(reader.GetString(5), CultureInfo.InvariantCulture), SubmittedAt = reader.IsDBNull(6) ? null : DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture), Answers = Deserialize<Dictionary<Guid, int>>(reader.GetString(7)), SkippedQuestionIds = Deserialize<HashSet<Guid>>(reader.GetString(8)), Score = ParseDecimal(reader.GetString(9)) });
+                state.Attempts.Add(new ExamAttempt { Id = Guid.Parse(reader.GetString(0)), ExamPaperId = Guid.Parse(reader.GetString(1)), ParticipantName = reader.GetString(2), ParticipantCode = reader.GetString(3), ClassName = reader.GetString(4), StartedAt = DateTimeOffset.Parse(reader.GetString(5), CultureInfo.InvariantCulture), SubmittedAt = reader.IsDBNull(6) ? null : DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture), Answers = Deserialize<Dictionary<Guid, int>>(reader.GetString(7)), SkippedQuestionIds = Deserialize<HashSet<Guid>>(reader.GetString(8)), Score = ParseDecimal(reader.GetString(9)), AccessToken = reader.GetString(10) });
         }
 
         await using (var command = connection.CreateCommand())
@@ -236,8 +406,7 @@ public sealed class SqliteExamRepository : IExamRepository
             await ExecuteAsync(connection, transaction, "INSERT INTO QuestionBanks(Id, Name, Topic, OwnerId) VALUES ($id, $name, $topic, $owner);", cancellationToken,
                 ("$id", Id(bank.Id)), ("$name", bank.Name), ("$topic", bank.Topic), ("$owner", bank.OwnerId is Guid bankOwner ? Id(bankOwner) : DBNull.Value));
             foreach (var question in bank.Questions)
-                await ExecuteAsync(connection, transaction, "INSERT INTO Questions(Id, BankId, Prompt, OptionsJson, CorrectOptionIndex, Explanation) VALUES ($id, $bankId, $prompt, $options, $answer, $explanation);", cancellationToken,
-                    ("$id", Id(question.Id)), ("$bankId", Id(bank.Id)), ("$prompt", question.Prompt), ("$options", Serialize(question.Options)), ("$answer", question.CorrectOptionIndex), ("$explanation", question.Explanation));
+                await InsertQuestionCoreAsync(connection, transaction, bank.Id, question, cancellationToken);
         }
         foreach (var paper in state.Papers)
         {
@@ -248,13 +417,20 @@ public sealed class SqliteExamRepository : IExamRepository
                     ("$id", Id(question.Id)), ("$paperId", Id(paper.Id)), ("$sourceId", Id(question.SourceQuestionId)), ("$prompt", question.Prompt), ("$options", Serialize(question.Options)), ("$answer", question.CorrectOptionIndex), ("$explanation", question.Explanation), ("$points", Decimal(question.Points)));
         }
         foreach (var attempt in state.Attempts)
-            await ExecuteAsync(connection, transaction, "INSERT INTO ExamAttempts(Id, PaperId, ParticipantName, ParticipantCode, ClassName, StartedAt, SubmittedAt, AnswersJson, SkippedQuestionIdsJson, Score) VALUES ($id, $paperId, $name, $code, $class, $started, $submitted, $answers, $skipped, $score);", cancellationToken,
-                ("$id", Id(attempt.Id)), ("$paperId", Id(attempt.ExamPaperId)), ("$name", attempt.ParticipantName), ("$code", attempt.ParticipantCode), ("$class", attempt.ClassName), ("$started", attempt.StartedAt.ToString("O", CultureInfo.InvariantCulture)), ("$submitted", attempt.SubmittedAt is null ? DBNull.Value : attempt.SubmittedAt.Value.ToString("O", CultureInfo.InvariantCulture)), ("$answers", Serialize(attempt.Answers)), ("$skipped", Serialize(attempt.SkippedQuestionIds)), ("$score", Decimal(attempt.Score)));
+            await ExecuteAsync(connection, transaction, "INSERT INTO ExamAttempts(Id, PaperId, ParticipantName, ParticipantCode, ClassName, StartedAt, SubmittedAt, AnswersJson, SkippedQuestionIdsJson, Score, AccessToken) VALUES ($id, $paperId, $name, $code, $class, $started, $submitted, $answers, $skipped, $score, $token);", cancellationToken,
+                ("$id", Id(attempt.Id)), ("$paperId", Id(attempt.ExamPaperId)), ("$name", attempt.ParticipantName), ("$code", attempt.ParticipantCode), ("$class", attempt.ClassName), ("$started", attempt.StartedAt.ToString("O", CultureInfo.InvariantCulture)), ("$submitted", attempt.SubmittedAt is null ? DBNull.Value : attempt.SubmittedAt.Value.ToString("O", CultureInfo.InvariantCulture)), ("$answers", Serialize(attempt.Answers)), ("$skipped", Serialize(attempt.SkippedQuestionIds)), ("$score", Decimal(attempt.Score)), ("$token", attempt.AccessToken));
         foreach (var draft in state.AiDrafts)
             await ExecuteAsync(connection, transaction, "INSERT INTO AiQuestionDrafts(Id, BankId, QuestionJson, ReviewState) VALUES ($id, $bankId, $question, $status);", cancellationToken,
                 ("$id", Id(draft.Id)), ("$bankId", Id(draft.BankId)), ("$question", Serialize(draft.Question)), ("$status", draft.ReviewState));
         transaction.Commit();
     }
+
+    private static Task InsertQuestionCoreAsync(SqliteConnection connection, SqliteTransaction transaction, Guid bankId, Question question, CancellationToken cancellationToken)
+        => ExecuteAsync(connection, transaction,
+            "INSERT INTO Questions(Id, BankId, Prompt, OptionsJson, CorrectOptionIndex, Explanation) VALUES ($id, $bankId, $prompt, $options, $answer, $explanation);",
+            cancellationToken,
+            ("$id", Id(question.Id)), ("$bankId", Id(bankId)), ("$prompt", question.Prompt),
+            ("$options", Serialize(question.Options)), ("$answer", question.CorrectOptionIndex), ("$explanation", question.Explanation));
 
     private async Task<AppState?> TryLoadLegacyJsonAsync(CancellationToken cancellationToken)
     {
@@ -264,7 +440,7 @@ public sealed class SqliteExamRepository : IExamRepository
         return legacy is { Banks.Count: > 0 } ? legacy : null;
     }
 
-    private static async Task ExecuteAsync(SqliteConnection connection, SqliteTransaction transaction, string sql, CancellationToken cancellationToken, params (string Name, object Value)[] values)
+    private static async Task ExecuteAsync(SqliteConnection connection, SqliteTransaction? transaction, string sql, CancellationToken cancellationToken, params (string Name, object Value)[] values)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;

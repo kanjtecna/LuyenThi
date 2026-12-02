@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="xunit.v3" Version="1.1.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LuyenThi.Domain\LuyenThi.Domain.csproj" />
+    <ProjectReference Include="..\..\src\LuyenThi.Application\LuyenThi.Application.csproj" />
+    <ProjectReference Include="..\..\src\LuyenThi.Access\LuyenThi.Access.csproj" />
+    <ProjectReference Include="..\..\src\LuyenThi.Infrastructure\LuyenThi.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

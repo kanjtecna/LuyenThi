@@ -1,6 +1,5 @@
 @page "/login"
-@inject IAuthService Authentication
-@inject IUserSession UserSession
+@inject IAuthSessionClient SessionClient
 @inject NavigationManager Navigation
 
 <PageTitle>Đăng nhập · Luyện Thi</PageTitle>
@@ -11,10 +10,10 @@
     <h1>Đăng nhập</h1>
     <p class="muted">Đăng nhập để quản lý ngân hàng câu hỏi, đề thi và kết quả.</p>
     @if (!string.IsNullOrWhiteSpace(error)) { <div class="error-box">@error</div> }
-    <label>Tên đăng nhập<input @bind="username" autocomplete="username" @onkeydown="HandleEnter" /></label>
-    <label>Mật khẩu<input type="password" @bind="password" autocomplete="current-password" @onkeydown="HandleEnter" /></label>
+    <label>Tên đăng nhập<input @bind="username" @bind:event="oninput" autocomplete="username" @onkeydown="HandleEnter" /></label>
+    <label>Mật khẩu<input type="password" @bind="password" @bind:event="oninput" autocomplete="current-password" @onkeydown="HandleEnter" /></label>
     <button class="button primary full" @onclick="SignIn">Đăng nhập</button>
-    <div class="notice auth-notice">Tài khoản khởi tạo: <strong>admin</strong> · Mật khẩu ban đầu: <strong>123456</strong>. Hệ thống sẽ yêu cầu đổi mật khẩu ngay lần đầu.</div>
+    <div class="notice auth-notice">Tài khoản quản trị được tạo tự động khi khởi tạo hệ thống. Thông tin đăng nhập mặc định xem trong <code>README.md</code>; hệ thống sẽ yêu cầu đổi mật khẩu ngay lần đăng nhập đầu.</div>
     <a class="text-link" href="/exams">Xem đề thi có sẵn →</a>
 </section>
 
@@ -27,9 +26,8 @@
     {
         try
         {
-            var user = await Authentication.AuthenticateAsync(username, password);
+            var user = await SessionClient.SignInAsync(username, password);
             if (user is null) { error = "Tên đăng nhập hoặc mật khẩu chưa đúng."; return; }
-            UserSession.SignIn(user);
             Navigation.NavigateTo(user.MustChangePassword ? "/account/password" : "/");
         }
         catch (Exception ex) { error = ex.Message; }

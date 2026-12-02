@@ -4,18 +4,118 @@
 
 <PageTitle>Lịch sử và thống kê · Luyện Thi</PageTitle>
 <div class="page-title-row"><div><span class="eyebrow">THEO DÕI TIẾN BỘ</span><h1>Lịch sử & thống kê</h1><p class="muted">Kết quả đã nộp được lưu trên máy này.</p></div></div>
-<div class="stats-grid history-stats"><div class="stat-card"><div class="stat-icon lilac">◷</div><span>Lượt đã nộp</span><strong>@Submitted.Count</strong><small>tất cả đề thi</small></div><div class="stat-card"><div class="stat-icon mint">✦</div><span>Điểm trung bình</span><strong>@Average.ToString("0.0")</strong><small>điểm mỗi lượt</small></div><div class="stat-card"><div class="stat-icon peach">★</div><span>Điểm cao nhất</span><strong>@Highest.ToString("0.0")</strong><small>điểm đạt được</small></div><div class="stat-card"><div class="stat-icon blue">▦</div><span>Đề đã tạo</span><strong>@(state?.Papers.Count(p => !p.IsArchived) ?? 0)</strong><small>bộ đề trong thư viện</small></div></div>
-<div class="section-heading compact"><div><span class="eyebrow">GẦN ĐÂY</span><h2>Các lượt làm bài</h2></div></div>
-@if (Submitted.Count == 0) { <div class="empty-state panel">Chưa có kết quả. Tạo một đề và hoàn thành lượt thi đầu tiên nhé.</div> }
-<section class="panel history-table"><div class="history-head"><span>NGƯỜI DỰ THI</span><span>ĐỀ THI</span><span>THỜI GIAN</span><span>ĐIỂM</span><span>CHI TIẾT</span></div>
-@foreach (var attempt in Submitted.OrderByDescending(a => a.SubmittedAt)) { var paper = state!.Papers.FirstOrDefault(p => p.Id == attempt.ExamPaperId); <div class="history-row"><div class="student-cell"><span class="avatar small-avatar">@Initials(attempt.ParticipantName)</span><span><strong>@attempt.ParticipantName</strong><small>@attempt.ParticipantCode @(!string.IsNullOrWhiteSpace(attempt.ClassName) ? "· " + attempt.ClassName : "")</small></span></div><span>@paper?.Name</span><span>@attempt.SubmittedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span><strong class="score-cell">@attempt.Score.ToString("0.##") / @paper?.Questions.Sum(q => q.Points).ToString("0.##")</strong>@if (paper is not null) { <a class="button secondary history-detail-button" href="@($"/take/{paper.Id}?attempt={attempt.Id}")">Xem chi tiết →</a> }</div> }
+@if (!string.IsNullOrWhiteSpace(message)) { <div class="notice">@message</div> }
+@if (!string.IsNullOrWhiteSpace(error)) { <div class="error-box">@error</div> }
+
+<div class="stats-grid history-stats"><div class="stat-card"><div class="stat-icon lilac">◷</div><span>Lượt đã nộp</span><strong>@FilteredSubmitted.Count</strong><small>theo bộ lọc hiện tại</small></div><div class="stat-card"><div class="stat-icon mint">✦</div><span>Điểm trung bình</span><strong>@Average.ToString("0.0")</strong><small>điểm mỗi lượt</small></div><div class="stat-card"><div class="stat-icon peach">★</div><span>Điểm cao nhất</span><strong>@Highest.ToString("0.0")</strong><small>điểm đạt được</small></div><div class="stat-card"><div class="stat-icon blue">▦</div><span>Đề đã tạo</span><strong>@(state?.Papers.Count(p => !p.IsArchived) ?? 0)</strong><small>bộ đề trong thư viện</small></div></div>
+
+<section class="panel" style="margin-bottom: 18px;">
+    <div class="form-grid">
+        <label>Lọc theo đề thi
+            <select @bind="selectedPaperId">
+                <option value="">Tất cả đề thi</option>
+                @foreach (var paper in FilterPapers)
+                {
+                    <option value="@paper.Id">@paper.Name@(paper.IsArchived ? " (Đã lưu trữ)" : "")</option>
+                }
+            </select>
+        </label>
+        <label>Lọc theo người dự thi
+            <input @bind="participantFilter" @bind:event="oninput" placeholder="Tìm theo họ tên, mã hoặc lớp..." />
+        </label>
+    </div>
 </section>
+
+<div class="section-heading compact"><div><span class="eyebrow">GẦN ĐÂY</span><h2>Các lượt làm bài</h2></div></div>
+@if (FilteredSubmitted.Count == 0)
+{
+    <div class="empty-state panel">@(Submitted.Count == 0 ? "Chưa có kết quả. Tạo một đề và hoàn thành lượt thi đầu tiên nhé." : "Không tìm thấy lượt làm bài phù hợp với bộ lọc.")</div>
+}
+else
+{
+    <section class="panel history-table"><div class="history-head"><span>NGƯỜI DỰ THI</span><span>ĐỀ THI</span><span>THỜI GIAN</span><span>ĐIỂM</span><span>THAO TÁC</span></div>
+    @foreach (var attempt in FilteredSubmitted.OrderByDescending(a => a.SubmittedAt))
+    {
+        var paper = state!.Papers.FirstOrDefault(p => p.Id == attempt.ExamPaperId);
+        <div class="history-row">
+            <div class="student-cell"><span class="avatar small-avatar">@TextHelper.Initials(attempt.ParticipantName)</span><span><strong>@attempt.ParticipantName</strong><small>@attempt.ParticipantCode @(!string.IsNullOrWhiteSpace(attempt.ClassName) ? "· " + attempt.ClassName : "")</small></span></div>
+            <span>@paper?.Name</span>
+            <span>@attempt.SubmittedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+            <strong class="score-cell">@attempt.Score.ToString("0.##") / @paper?.Questions.Sum(q => q.Points).ToString("0.##")</strong>
+            <div class="management-actions">
+                @if (paper is not null)
+                {
+                    <a class="button secondary history-detail-button" href="@($"/take/{paper.Id}?attempt={attempt.Id}")">Xem chi tiết →</a>
+                }
+                @if (UserSession.IsAdministrator)
+                {
+                    @if (pendingDeleteAttemptId == attempt.Id)
+                    {
+                        <button class="button secondary" @onclick="CancelDelete">Hủy</button>
+                        <button class="button danger-button" @onclick="DeleteAttempt">Xác nhận xóa</button>
+                    }
+                    else
+                    {
+                        <button class="button danger-button" @onclick="() => RequestDelete(attempt.Id)">Xóa</button>
+                    }
+                }
+            </div>
+        </div>
+    }
+    </section>
+}
 
 @code {
     private AppState? state;
+    private string selectedPaperId = "";
+    private string participantFilter = "";
+    private Guid? pendingDeleteAttemptId;
+    private string? message;
+    private string? error;
+
     private List<ExamAttempt> Submitted => state?.Attempts.Where(a => a.IsSubmitted).ToList() ?? [];
-    private decimal Average => Submitted.Count == 0 ? 0 : Submitted.Average(a => a.Score);
-    private decimal Highest => Submitted.Count == 0 ? 0 : Submitted.Max(a => a.Score);
-    protected override async Task OnInitializedAsync() => state = await Exams.GetStateAsync(UserSession.CurrentUser!.Id);
-    private static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeLast(2).Select(s => char.ToUpperInvariant(s[0])));
+    private List<ExamPaper> FilterPapers => state?.Papers
+        .Where(p => !p.IsArchived || Submitted.Any(a => a.ExamPaperId == p.Id))
+        .OrderByDescending(p => p.CreatedAt)
+        .ToList() ?? [];
+
+    private List<ExamAttempt> FilteredSubmitted => Submitted.Where(a =>
+    {
+        if (Guid.TryParse(selectedPaperId, out var paperId) && a.ExamPaperId != paperId) return false;
+        if (!string.IsNullOrWhiteSpace(participantFilter))
+        {
+            var term = participantFilter.Trim();
+            var matchName = a.ParticipantName.Contains(term, StringComparison.OrdinalIgnoreCase);
+            var matchCode = a.ParticipantCode.Contains(term, StringComparison.OrdinalIgnoreCase);
+            var matchClass = a.ClassName.Contains(term, StringComparison.OrdinalIgnoreCase);
+            if (!matchName && !matchCode && !matchClass) return false;
+        }
+        return true;
+    }).ToList();
+
+    private decimal Average => FilteredSubmitted.Count == 0 ? 0 : FilteredSubmitted.Average(a => a.Score);
+    private decimal Highest => FilteredSubmitted.Count == 0 ? 0 : FilteredSubmitted.Max(a => a.Score);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (UserSession.CurrentUser is not { MustChangePassword: false } user) return;
+        state = await Exams.GetStateAsync(user.Id);
+    }
+
+    private void RequestDelete(Guid attemptId) { pendingDeleteAttemptId = attemptId; error = null; message = null; }
+    private void CancelDelete() => pendingDeleteAttemptId = null;
+
+    private async Task DeleteAttempt()
+    {
+        if (pendingDeleteAttemptId is not Guid attemptId || UserSession.CurrentUser is not { } user) return;
+        try
+        {
+            await Exams.DeleteAttemptAsync(user.Id, attemptId);
+            pendingDeleteAttemptId = null;
+            message = "Đã xóa bài thi khỏi lịch sử.";
+            error = null;
+            state = await Exams.GetStateAsync(user.Id);
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
 }

@@ -1,13 +1,14 @@
 @page "/take/{PaperId:guid}"
 @implements IAsyncDisposable
 @inject IExamService Exams
+@inject IUserSession UserSession
 @inject NavigationManager Navigation
 
 <PageTitle>Làm bài thi · Luyện Thi</PageTitle>
 @if (paper is null) { <div class="empty-state panel">Không tìm thấy đề thi.</div> }
 else if (paper.IsArchived && AttemptId is null) { <div class="empty-state panel">Đề thi này không còn trong thư viện. <a href="/exams">Quay lại thư viện đề →</a></div> }
 else if (attempt is null) {
-    <a class="back-link" href="/build">← Quay lại cấu hình đề</a>
+    <a class="back-link" href="/exams">← Quay lại thư viện đề</a>
     <div class="exam-start-layout"><section class="panel exam-start-card"><span class="eyebrow">SẴN SÀNG BẮT ĐẦU?</span><h1>@paper.Name</h1><p class="muted">Điền thông tin dự thi để lưu kết quả vào lịch sử.</p>
         @if (!string.IsNullOrWhiteSpace(error)) { <div class="error-box">@error</div> }
         <label>Họ và tên<input @bind="participantName" autocomplete="name" placeholder="Nguyễn Văn An" /></label><div class="form-grid"><label>Mã học sinh / mã dự thi<input @bind="participantCode" placeholder="Có thể để trống" /></label><label>Lớp / nhóm<input @bind="className" placeholder="Ví dụ: 9A1" /></label></div><button class="button primary full" @onclick="Begin">Bắt đầu làm bài <span>→</span></button>
@@ -16,7 +17,7 @@ else if (attempt is null) {
 else if (attempt.IsSubmitted) {
     <section class="result-hero panel"><div class="result-check">✓</div><span class="eyebrow">ĐÃ HOÀN THÀNH BÀI THI</span><h1>@attempt.ParticipantName, bạn đã làm xong!</h1><p class="muted">Kết quả đã được lưu vào lịch sử thi.</p><div class="result-score">@attempt.Score.ToString("0.##") <small>/ @paper.Questions.Sum(q => q.Points).ToString("0.##") điểm</small></div><a class="button primary" href="/history">Xem lịch sử kết quả →</a></section>
     <div class="section-heading compact"><div><span class="eyebrow">ÔN TẬP SAU BÀI LÀM</span><h2>Đáp án và giải thích</h2></div></div>
-    <div class="review-list">@foreach (var (q, i) in paper.Questions.Select((q, i) => (q, i))) { var selected = attempt.Answers.TryGetValue(q.Id, out var a) ? a : -1; var skipped = attempt.SkippedQuestionIds.Contains(q.Id); <article class="panel review-card"><div class="review-title"><span class="question-number">@(i + 1)</span><MathText Value="@q.Prompt"/><span class="@(selected == q.CorrectOptionIndex ? "review-correct" : skipped || selected < 0 ? "review-neutral" : "review-wrong")">@(selected == q.CorrectOptionIndex ? "Đúng" : skipped ? "Đã bỏ qua" : selected < 0 ? "Chưa trả lời" : "Chưa đúng")</span></div><div class="review-answer">Đáp án: <strong>@((char)('A' + q.CorrectOptionIndex)). <MathText Value="@q.Options[q.CorrectOptionIndex]" /></strong>@if (selected >= 0 && selected != q.CorrectOptionIndex) { <span> · Bạn chọn: @((char)('A' + selected)). <MathText Value="@q.Options[selected]" /></span> }</div>@if (!string.IsNullOrWhiteSpace(q.Explanation)) { <p class="explanation">@q.Explanation</p> }</article> }</div>
+    <div class="review-list">@foreach (var (q, i) in paper.Questions.Select((q, i) => (q, i))) { var selected = attempt.Answers.TryGetValue(q.Id, out var a) ? a : -1; var skipped = attempt.SkippedQuestionIds.Contains(q.Id); <article class="panel review-card"><div class="review-title"><span class="question-number">@(i + 1)</span><MathText Value="@q.Prompt"/><span class="@(selected == q.CorrectOptionIndex ? "review-correct" : skipped || selected < 0 ? "review-neutral" : "review-wrong")">@(selected == q.CorrectOptionIndex ? "Đúng" : skipped ? "Đã bỏ qua" : selected < 0 ? "Chưa trả lời" : "Chưa đúng")</span></div><div class="review-answer">Đáp án: <strong>@((char)('A' + q.CorrectOptionIndex)). <MathText Value="@SafeOption(q, q.CorrectOptionIndex)" /></strong>@if (selected >= 0 && selected != q.CorrectOptionIndex) { <span> · Bạn chọn: @((char)('A' + selected)). <MathText Value="@SafeOption(q, selected)" /></span> }</div>@if (!string.IsNullOrWhiteSpace(q.Explanation)) { <p class="explanation"><MathText Value="@q.Explanation" /></p> }</article> }</div>
 }
 else {
     <div class="exam-topline"><div><span class="eyebrow">ĐANG LÀM BÀI</span><h1>@paper.Name</h1></div><div class="timer-box @(SecondsRemaining < 60 ? "timer-urgent" : "")"><span>◷</span><div><small>THỜI GIAN CÒN</small><strong>@ClockText</strong></div></div></div>
@@ -28,6 +29,7 @@ else {
 @code {
     [Parameter] public Guid PaperId { get; set; }
     [SupplyParameterFromQuery(Name = "attempt")] public Guid? AttemptId { get; set; }
+    [SupplyParameterFromQuery(Name = "token")] public string? AttemptToken { get; set; }
     private ExamPaper? paper;
     private ExamAttempt? attempt;
     private string participantName = "";
@@ -43,12 +45,24 @@ else {
     private string ClockText => $"{SecondsRemaining / 60:00}:{SecondsRemaining % 60:00}";
     private int Progress => paper is null || paper.Questions.Count == 0 ? 0 : (int)Math.Round(100.0 * attempt!.Answers.Count / paper.Questions.Count);
 
+    private string? EffectiveToken => AttemptToken ?? attempt?.AccessToken;
+
     protected override async Task OnParametersSetAsync()
     {
         paper = await Exams.GetPaperAsync(PaperId);
         if (AttemptId is not null)
         {
-            attempt = await Exams.GetAttemptAsync(AttemptId.Value);
+            try
+            {
+                attempt = await Exams.GetAttemptAsync(AttemptId.Value, AttemptToken, UserSession.CurrentUser?.Id);
+                error = null;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                attempt = null;
+                error = ex.Message;
+                return;
+            }
             if (attempt?.ExamPaperId == PaperId && !attempt.IsSubmitted)
             {
                 currentIndex = paper?.Questions.FindIndex(q => !attempt.Answers.ContainsKey(q.Id)) ?? 0;
@@ -62,10 +76,11 @@ else {
     {
         try
         {
-            var id = await Exams.StartAttemptAsync(PaperId, new ParticipantInfo(participantName, participantCode, className));
-            attempt = await Exams.GetAttemptAsync(id);
+            var started = await Exams.StartAttemptAsync(PaperId, new ParticipantInfo(participantName, participantCode, className));
+            AttemptToken = started.AccessToken;
+            attempt = await Exams.GetAttemptAsync(started.AttemptId, started.AccessToken, UserSession.CurrentUser?.Id);
             StartClock();
-            Navigation.NavigateTo($"/take/{PaperId}?attempt={id}", replace: true);
+            Navigation.NavigateTo($"/take/{PaperId}?attempt={started.AttemptId}&token={Uri.EscapeDataString(started.AccessToken)}", replace: true);
         }
         catch (Exception ex) { error = ex.Message; }
     }
@@ -86,22 +101,27 @@ else {
         {
             while (await timer.WaitForNextTickAsync(token))
             {
-                if (SecondsRemaining <= 0) { await Submit(); return; }
+                if (SecondsRemaining <= 0)
+                {
+                    await InvokeAsync(async () => { await Submit(); StateHasChanged(); });
+                    return;
+                }
                 await InvokeAsync(StateHasChanged);
             }
         }
         catch (OperationCanceledException) { }
     }
 
-    private async Task ReloadAttempt() => attempt = await Exams.GetAttemptAsync(attempt!.Id);
-    private async Task SelectOption(int optionIndex) { await Exams.SaveAnswerAsync(attempt!.Id, CurrentQuestion.Id, optionIndex); await ReloadAttempt(); }
-    private async Task MarkCurrentIfUnanswered() { if (!attempt!.Answers.ContainsKey(CurrentQuestion.Id)) await Exams.MarkSkippedAsync(attempt.Id, CurrentQuestion.Id); }
+    private async Task ReloadAttempt() => attempt = await Exams.GetAttemptAsync(attempt!.Id, EffectiveToken, UserSession.CurrentUser?.Id);
+    private async Task SelectOption(int optionIndex) { await Exams.SaveAnswerAsync(attempt!.Id, CurrentQuestion.Id, optionIndex, EffectiveToken, UserSession.CurrentUser?.Id); await ReloadAttempt(); }
+    private async Task MarkCurrentIfUnanswered() { if (!attempt!.Answers.ContainsKey(CurrentQuestion.Id)) await Exams.MarkSkippedAsync(attempt.Id, CurrentQuestion.Id, EffectiveToken, UserSession.CurrentUser?.Id); }
     private async Task Next() { await MarkCurrentIfUnanswered(); if (currentIndex < paper!.Questions.Count - 1) currentIndex++; await ReloadAttempt(); }
     private async Task Previous() { if (currentIndex > 0) currentIndex--; await ReloadAttempt(); }
-    private async Task Skip() { await Exams.MarkSkippedAsync(attempt!.Id, CurrentQuestion.Id); if (currentIndex < paper!.Questions.Count - 1) currentIndex++; await ReloadAttempt(); }
-    private async Task GoTo(int index) { if (index != currentIndex) await MarkCurrentIfUnanswered(); currentIndex = index; await ReloadAttempt(); }
-    private async Task Submit() { if (attempt is null || attempt.IsSubmitted) return; clockCancellation?.Cancel(); await Exams.SubmitAsync(attempt.Id); await ReloadAttempt(); }
+    private async Task Skip() { await Exams.MarkSkippedAsync(attempt!.Id, CurrentQuestion.Id, EffectiveToken, UserSession.CurrentUser?.Id); if (currentIndex < paper!.Questions.Count - 1) currentIndex++; await ReloadAttempt(); }
+    private async Task GoTo(int index) { if (index != currentIndex) await MarkCurrentIfUnanswered(); currentIndex = Math.Clamp(index, 0, paper!.Questions.Count - 1); await ReloadAttempt(); }
+    private async Task Submit() { if (attempt is null || attempt.IsSubmitted) return; clockCancellation?.Cancel(); await Exams.SubmitAsync(attempt.Id, EffectiveToken, UserSession.CurrentUser?.Id); await ReloadAttempt(); }
     private string QuestionState(PaperQuestion q) => attempt!.Answers.ContainsKey(q.Id) ? "answered" : attempt.SkippedQuestionIds.Contains(q.Id) ? "skipped" : "todo";
+    private static string SafeOption(PaperQuestion q, int index) => index >= 0 && index < q.Options.Count ? q.Options[index] : "";
 
     public async ValueTask DisposeAsync()
     {

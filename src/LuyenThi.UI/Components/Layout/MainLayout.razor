@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject NavigationManager Navigation
 @inject IUserSession UserSession
+@inject IAuthSessionClient SessionClient
 
 @if (loginMode)
 {
@@ -37,7 +38,7 @@ else
                 }
             </nav>
             <div class="sidebar-foot">
-                <div class="avatar">@(UserSession.CurrentUser is null ? "LT" : Initials(UserSession.CurrentUser.DisplayName))</div>
+                <div class="avatar">@(UserSession.CurrentUser is null ? "LT" : TextHelper.Initials(UserSession.CurrentUser.DisplayName))</div>
                 <div><strong>@(UserSession.CurrentUser?.DisplayName ?? "Góc học tập")</strong><small>@(UserSession.CurrentUser?.Role == AccountRole.Admin ? "Quản trị viên" : UserSession.CurrentUser?.Role == AccountRole.Teacher ? "Giáo viên" : "Đề thi công khai")</small></div>
             </div>
         </aside>
@@ -57,7 +58,12 @@ else
                     <a class="top-pill" href="/login">Đăng nhập quản lý</a>
                 }
             </header>
-            <div class="page-content">@Body</div>
+            <div class="page-content">
+                @if (!redirecting)
+                {
+                    @Body
+                }
+            </div>
         </main>
     </div>
 }
@@ -65,6 +71,7 @@ else
 @code {
     private bool takingExam;
     private bool loginMode;
+    private bool redirecting;
 
     protected override void OnInitialized()
     {
@@ -77,6 +84,7 @@ else
 
     private void UpdateMode(string uri)
     {
+        redirecting = false;
         var path = new Uri(uri).AbsolutePath;
         loginMode = path.Equals("/login", StringComparison.OrdinalIgnoreCase);
         takingExam = path.StartsWith("/take/", StringComparison.OrdinalIgnoreCase);
@@ -84,35 +92,40 @@ else
         if (loginMode)
         {
             if (UserSession.CurrentUser is { } signedIn)
+            {
+                redirecting = true;
                 Navigation.NavigateTo(signedIn.MustChangePassword ? "/account/password" : "/", replace: true);
+            }
             return;
         }
 
         if (UserSession.CurrentUser is null)
         {
             if (takingExam || path.Equals("/exams", StringComparison.OrdinalIgnoreCase)) return;
+            redirecting = true;
             Navigation.NavigateTo("/login", replace: true);
             return;
         }
 
         if (UserSession.CurrentUser.MustChangePassword && !path.Equals("/account/password", StringComparison.OrdinalIgnoreCase))
         {
+            redirecting = true;
             Navigation.NavigateTo("/account/password", replace: true);
             return;
         }
 
         if (path.Equals("/accounts", StringComparison.OrdinalIgnoreCase) && !UserSession.IsAdministrator)
+        {
+            redirecting = true;
             Navigation.NavigateTo("/", replace: true);
+        }
     }
 
-    private void Logout()
+    private async Task Logout()
     {
-        UserSession.SignOut();
+        await SessionClient.SignOutAsync();
         Navigation.NavigateTo("/login", replace: true);
     }
-
-    private static string Initials(string name)
-        => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeLast(2).Select(part => char.ToUpperInvariant(part[0])));
 
     public void Dispose() => Navigation.LocationChanged -= LocationChanged;
 }

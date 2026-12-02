@@ -1,18 +1,44 @@
+using System.Collections.Concurrent;
 using LuyenThi.Application;
 
 namespace LuyenThi.Access;
 
 internal sealed class AuthService(IAccountRepository repository) : IAuthService, IExamAccessPolicy
 {
+    private const int MaxFailedAttempts = 5;
+    private static readonly TimeSpan LockoutWindow = TimeSpan.FromMinutes(5);
+    private readonly ConcurrentDictionary<string, FailedAttempt> failedAttempts = new(StringComparer.OrdinalIgnoreCase);
+
     public async Task<SignedInUser?> AuthenticateAsync(string username, string password)
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password)) return null;
-        var account = await repository.FindByUsernameAsync(username);
-        if (account is null || !account.IsActive) return null;
-        if (!PasswordHashing.Verify(account.PasswordHash, password, out var needsRehash)) return null;
+        var normalized = username.Trim();
+        var now = DateTimeOffset.UtcNow;
+        if (failedAttempts.TryGetValue(normalized, out var failed) && failed.Failures >= MaxFailedAttempts && now - failed.LastFailure < LockoutWindow)
+            throw new InvalidOperationException("Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau vài phút.");
+
+        var account = await repository.FindByUsernameAsync(normalized);
+        if (account is null || !account.IsActive || !PasswordHashing.Verify(account.PasswordHash, password, out var needsRehash))
+        {
+            failedAttempts.AddOrUpdate(normalized,
+                _ => new FailedAttempt(1, now),
+                (_, existing) => new FailedAttempt(existing.Failures + 1, now));
+            return null;
+        }
+
+        failedAttempts.TryRemove(normalized, out _);
         if (needsRehash)
             await repository.UpdatePasswordAsync(account.Id, PasswordHashing.Hash(password), account.MustChangePassword);
         return ToSignedInUser(account);
+    }
+
+    private sealed record FailedAttempt(int Failures, DateTimeOffset LastFailure);
+
+    public async Task<SignedInUser?> GetUserAsync(Guid actorId)
+    {
+        if (actorId == Guid.Empty) return null;
+        var account = await repository.FindByIdAsync(actorId);
+        return account is { IsActive: true } ? ToSignedInUser(account) : null;
     }
 
     public async Task<IReadOnlyList<AccountSummary>> GetAccountsAsync(Guid actorId)
@@ -61,6 +87,14 @@ internal sealed class AuthService(IAccountRepository repository) : IAuthService,
         if (target.Role != AccountRole.Teacher) throw new InvalidOperationException("Mật khẩu quản trị viên chỉ được đổi từ trang tài khoản của chính mình.");
         var passwordHash = PasswordHashing.Hash(newPassword);
         await repository.UpdatePasswordAsync(target.Id, passwordHash, mustChangePassword: true);
+    }
+
+    public async Task SetActiveAsync(Guid actorId, Guid targetId, bool isActive)
+    {
+        await EnsureAdministratorAsync(actorId);
+        var target = await repository.FindByIdAsync(targetId) ?? throw new InvalidOperationException("Không tìm thấy tài khoản giáo viên.");
+        if (target.Role != AccountRole.Teacher) throw new InvalidOperationException("Không thể khóa/mở khóa tài khoản quản trị viên.");
+        await repository.SetActiveAsync(targetId, isActive);
     }
 
     public async Task EnsureAuthenticatedAsync(Guid actorId)

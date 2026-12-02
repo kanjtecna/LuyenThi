@@ -6,11 +6,62 @@
     private static string RenderMath(string? source)
     {
         var safe = System.Net.WebUtility.HtmlEncode(source ?? "");
-        safe = System.Text.RegularExpressions.Regex.Replace(safe, @"\\frac\{([^{}]*)\}\{([^{}]*)\}", m => $"<span class=\"frac\"><span>{m.Groups[1].Value}</span><span>{m.Groups[2].Value}</span></span>");
-        safe = System.Text.RegularExpressions.Regex.Replace(safe, @"\\sqrt\{([^{}]*)\}", m => $"√<span class=\"sqrt-body\">{m.Groups[1].Value}</span>");
+        safe = RenderCommands(safe);
         var symbols = new Dictionary<string, string> { ["\\times"] = "×", ["\\cdot"] = "·", ["\\div"] = "÷", ["\\pi"] = "π", ["\\le"] = "≤", ["\\ge"] = "≥", ["\\neq"] = "≠", ["\\infty"] = "∞", ["\\alpha"] = "α", ["\\beta"] = "β", ["\\theta"] = "θ" };
         foreach (var (key, value) in symbols) safe = safe.Replace(key, value, StringComparison.Ordinal);
         safe = safe.Replace("$", "");
         return safe;
+    }
+
+    private static string RenderCommands(string source)
+    {
+        var sb = new System.Text.StringBuilder();
+        var i = 0;
+        while (i < source.Length)
+        {
+            if (Match(source, i, "\\frac"))
+            {
+                i += 5;
+                var numerator = ReadGroup(source, ref i);
+                var denominator = ReadGroup(source, ref i);
+                sb.Append("<span class=\"frac\"><span>").Append(RenderCommands(numerator)).Append("</span><span>").Append(RenderCommands(denominator)).Append("</span></span>");
+            }
+            else if (Match(source, i, "\\sqrt"))
+            {
+                i += 5;
+                var body = ReadGroup(source, ref i);
+                sb.Append("√<span class=\"sqrt-body\">").Append(RenderCommands(body)).Append("</span>");
+            }
+            else
+            {
+                sb.Append(source[i]);
+                i++;
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static bool Match(string source, int index, string command)
+        => index + command.Length <= source.Length && source.AsSpan(index, command.Length).SequenceEqual(command);
+
+    private static string ReadGroup(string source, ref int index)
+    {
+        if (index >= source.Length || source[index] != '{') return "";
+        index++;
+        var sb = new System.Text.StringBuilder();
+        var depth = 1;
+        while (index < source.Length)
+        {
+            var c = source[index];
+            if (c == '{') depth++;
+            else if (c == '}')
+            {
+                depth--;
+                if (depth == 0) { index++; break; }
+            }
+            sb.Append(c);
+            index++;
+        }
+        return sb.ToString();
     }
 }

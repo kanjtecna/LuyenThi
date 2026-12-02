@@ -54,6 +54,7 @@ public sealed class ExamAttempt
     public Dictionary<Guid, int> Answers { get; set; } = [];
     public HashSet<Guid> SkippedQuestionIds { get; set; } = [];
     public decimal Score { get; set; }
+    public string AccessToken { get; set; } = "";
     public bool IsSubmitted => SubmittedAt is not null;
 }
 
@@ -75,3 +76,4 @@ public sealed class AppState
 
 public sealed record ParticipantInfo(string Name, string Code, string ClassName);
 public sealed record PaperSetup(string Name, IReadOnlyList<Guid> BankIds, int QuestionCount, decimal PointsPerQuestion, int DurationMinutes, bool Shuffle);
+public sealed record StartedAttempt(Guid AttemptId, string AccessToken);

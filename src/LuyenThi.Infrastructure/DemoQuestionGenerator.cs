@@ -16,14 +16,24 @@ public sealed class DemoQuestionGenerator : IQuestionGenerator
                 var a = Random.Shared.Next(1, denominator);
                 var b = Random.Shared.Next(1, denominator);
                 var correct = a + b;
-                var options = new[] { $"{correct}/{denominator}", $"{correct + 1}/{denominator}", $"{correct - 1}/{denominator}", $"{correct + 2}/{denominator}" };
+                var correctText = FormatFraction(correct, denominator);
+                var optionSet = new HashSet<string>(StringComparer.Ordinal) { correctText };
+                var delta = 1;
+                while (optionSet.Count < 4)
+                {
+                    if (correct + delta != correct) optionSet.Add(FormatFraction(correct + delta, denominator));
+                    if (optionSet.Count < 4 && correct - delta > 0) optionSet.Add(FormatFraction(correct - delta, denominator));
+                    delta++;
+                }
+                var options = optionSet.ToArray();
                 var answer = Random.Shared.Next(options.Length);
                 (options[0], options[answer]) = (options[answer], options[0]);
                 result.Add(new Question
                 {
                     Prompt = $"[Gợi ý minh họa] Tính $\\frac{{{a}}}{{{denominator}}} + \\frac{{{b}}}{{{denominator}}}$.",
-                    Options = [.. options], CorrectOptionIndex = answer,
-                    Explanation = $"Cộng hai tử số: {a} + {b} = {correct}, giữ nguyên mẫu số {denominator}."
+                    Options = [.. options],
+                    CorrectOptionIndex = answer,
+                    Explanation = $"Cộng hai tử số: {a} + {b} = {correct}, giữ nguyên mẫu số {denominator} (rút gọn thành {correctText})."
                 });
             }
         }
@@ -42,5 +52,19 @@ public sealed class DemoQuestionGenerator : IQuestionGenerator
             }
         }
         return Task.FromResult<IReadOnlyList<Question>>(result);
+    }
+
+    private static string FormatFraction(int numerator, int denominator)
+    {
+        var gcd = Gcd(Math.Abs(numerator), denominator);
+        var n = numerator / gcd;
+        var d = denominator / gcd;
+        return d == 1 ? n.ToString() : $"{n}/{d}";
+    }
+
+    private static int Gcd(int a, int b)
+    {
+        while (b != 0) (a, b) = (b, a % b);
+        return a == 0 ? 1 : a;
     }
 }

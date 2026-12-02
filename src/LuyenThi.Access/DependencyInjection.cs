@@ -1,5 +1,6 @@
 using LuyenThi.Application;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace LuyenThi.Access;
 
@@ -11,7 +12,8 @@ public static class DependencyInjection
         services.AddSingleton<AuthService>();
         services.AddSingleton<IAuthService>(provider => provider.GetRequiredService<AuthService>());
         services.AddSingleton<IExamAccessPolicy>(provider => provider.GetRequiredService<AuthService>());
-        services.AddScoped<IUserSession, UserSession>();
+        services.TryAddScoped<IUserSession, UserSession>();
+        services.TryAddScoped<IAuthSessionClient, InMemoryAuthSessionClient>();
         return services;
     }
 }

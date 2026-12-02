@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\LuyenThi.Domain\LuyenThi.Domain.csproj" />
+    <InternalsVisibleTo Include="LuyenThi.Tests" />
   </ItemGroup>
 </Project>

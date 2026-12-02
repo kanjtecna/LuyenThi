@@ -6,6 +6,20 @@ public interface IExamRepository
 {
     Task<AppState> LoadAsync(CancellationToken cancellationToken = default);
     Task SaveAsync(AppState state, CancellationToken cancellationToken = default);
+    Task InsertBankAsync(QuestionBank bank, CancellationToken cancellationToken = default);
+    Task UpdateBankAsync(Guid bankId, string name, string topic, CancellationToken cancellationToken = default);
+    Task DeleteBankAsync(Guid bankId, CancellationToken cancellationToken = default);
+    Task InsertQuestionsAsync(Guid bankId, IReadOnlyList<Question> questions, CancellationToken cancellationToken = default);
+    Task UpdateQuestionAsync(Question question, CancellationToken cancellationToken = default);
+    Task DeleteQuestionAsync(Guid bankId, Guid questionId, CancellationToken cancellationToken = default);
+    Task InsertPaperAsync(ExamPaper paper, CancellationToken cancellationToken = default);
+    Task UpdatePaperAsync(Guid paperId, string name, int durationMinutes, CancellationToken cancellationToken = default);
+    Task ArchivePaperAsync(Guid paperId, CancellationToken cancellationToken = default);
+    Task InsertAttemptAsync(ExamAttempt attempt, CancellationToken cancellationToken = default);
+    Task UpdateAttemptAsync(ExamAttempt attempt, CancellationToken cancellationToken = default);
+    Task DeleteAttemptAsync(Guid attemptId, CancellationToken cancellationToken = default);
+    Task InsertAiDraftsAsync(IReadOnlyList<AiQuestionDraft> drafts, CancellationToken cancellationToken = default);
+    Task UpdateAiDraftStateAsync(Guid draftId, string reviewState, Question? acceptedQuestion = null, Guid? acceptedBankId = null, CancellationToken cancellationToken = default);
 }
 
 public interface IQuestionGenerator
@@ -28,11 +42,12 @@ public interface IExamService
     Task<Guid> CreatePaperAsync(Guid actorId, PaperSetup setup);
     Task UpdatePaperAsync(Guid actorId, Guid paperId, string name, int durationMinutes);
     Task DeletePaperAsync(Guid actorId, Guid paperId);
-    Task<Guid> StartAttemptAsync(Guid paperId, ParticipantInfo participant);
-    Task<ExamAttempt?> GetAttemptAsync(Guid attemptId);
-    Task SaveAnswerAsync(Guid attemptId, Guid questionId, int optionIndex);
-    Task MarkSkippedAsync(Guid attemptId, Guid questionId);
-    Task SubmitAsync(Guid attemptId);
+    Task<StartedAttempt> StartAttemptAsync(Guid paperId, ParticipantInfo participant);
+    Task<ExamAttempt?> GetAttemptAsync(Guid attemptId, string? accessToken = null, Guid? actorId = null);
+    Task SaveAnswerAsync(Guid attemptId, Guid questionId, int optionIndex, string? accessToken = null, Guid? actorId = null);
+    Task MarkSkippedAsync(Guid attemptId, Guid questionId, string? accessToken = null, Guid? actorId = null);
+    Task SubmitAsync(Guid attemptId, string? accessToken = null, Guid? actorId = null);
+    Task DeleteAttemptAsync(Guid actorId, Guid attemptId);
     Task GenerateAiDraftsAsync(Guid actorId, Guid bankId, int count);
     Task ReviewAiDraftAsync(Guid actorId, Guid draftId, bool accept);
 }

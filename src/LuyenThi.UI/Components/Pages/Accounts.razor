@@ -26,10 +26,11 @@
     {
         <article class="panel account-row">
             <div><strong>@account.DisplayName</strong><small>@@@account.Username · @(account.Role == AccountRole.Admin ? "Quản trị viên" : "Giáo viên")</small></div>
-            <span class="account-state">@(account.MustChangePassword ? "Cần đổi mật khẩu" : "Đang hoạt động")</span>
+            <span class="account-state">@(account.IsActive ? (account.MustChangePassword ? "Cần đổi mật khẩu" : "Đang hoạt động") : "Đã khóa")</span>
             @if (account.Role == AccountRole.Teacher)
             {
                 <button class="button secondary" @onclick="() => BeginReset(account.Id)">Đặt lại mật khẩu</button>
+                <button class="button @(account.IsActive ? "danger-button" : "secondary")" @onclick="() => ToggleActive(account.Id, !account.IsActive)">@(account.IsActive ? "Khóa" : "Mở khóa")</button>
             }
             @if (resettingAccountId == account.Id)
             {
@@ -57,7 +58,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!UserSession.IsAdministrator || UserSession.CurrentUser is not { } admin) { Navigation.NavigateTo("/"); return; }
+        if (!UserSession.IsAdministrator || UserSession.CurrentUser is not { MustChangePassword: false } admin) { Navigation.NavigateTo("/"); return; }
         await Reload(admin.Id);
     }
 
@@ -90,6 +91,19 @@
             resetPassword = "";
             error = null;
             message = "Đã đặt lại mật khẩu. Giáo viên sẽ được yêu cầu đổi mật khẩu khi đăng nhập.";
+            await Reload(admin.Id);
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task ToggleActive(Guid id, bool isActive)
+    {
+        if (UserSession.CurrentUser is not { } admin) return;
+        try
+        {
+            await Authentication.SetActiveAsync(admin.Id, id, isActive);
+            error = null;
+            message = isActive ? "Đã mở khóa tài khoản." : "Đã khóa tài khoản.";
             await Reload(admin.Id);
         }
         catch (Exception ex) { error = ex.Message; }

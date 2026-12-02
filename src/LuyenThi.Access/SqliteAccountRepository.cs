@@ -73,6 +73,18 @@ internal sealed class SqliteAccountRepository : IAccountRepository
             throw new InvalidOperationException("Không tìm thấy tài khoản cần cập nhật.");
     }
 
+    public async Task SetActiveAsync(Guid id, bool isActive, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Accounts SET IsActive = $active WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", id.ToString("D"));
+        command.Parameters.AddWithValue("$active", isActive ? 1 : 0);
+        if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+            throw new InvalidOperationException("Không tìm thấy tài khoản cần cập nhật.");
+    }
+
     private async Task EnsureInitializedAsync(CancellationToken cancellationToken)
     {
         if (initialized) return;
@@ -133,7 +145,7 @@ internal sealed class SqliteAccountRepository : IAccountRepository
         var connection = new SqliteConnection(builder.ToString());
         await connection.OpenAsync(cancellationToken);
         await using var pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 30000;";
+        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 30000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;";
         await pragma.ExecuteNonQueryAsync(cancellationToken);
         return connection;
     }
