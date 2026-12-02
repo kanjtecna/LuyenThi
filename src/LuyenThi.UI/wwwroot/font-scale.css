@@ -411,7 +411,8 @@ input:not([type=checkbox]), select, textarea {
 
 .auth-notice {
     font-size: 13px;
-    line-height: 1.6;
+    line-height: 160%;
+    text-align: right;
 }
 
 .auth-card .text-link {

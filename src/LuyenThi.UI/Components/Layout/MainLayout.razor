@@ -16,7 +16,9 @@ else
 {
     <div class="app-shell">
         <aside class="sidebar">
-            <a class="brand" href="/"><span class="brand-mark">L</span><span>Luyện Thi<small>STUDY SPACE</small></span></a>
+            <a class="brand" href="/">
+                <i class="fa fa-graduation-cap fs-5"></i>
+                <span>Luyện Thi<small>STUDY SPACE</small></span></a>
             <div class="nav-label">KHÔNG GIAN HỌC TẬP</div>
             <nav>
                 @if (UserSession.CurrentUser is not null)
@@ -44,7 +46,9 @@ else
         </aside>
         <main class="main-area">
             <header class="topbar">
-                <div><span class="eyebrow">KHÔNG GIAN HỌC TẬP</span><strong>Học tập chủ động, tiến bộ mỗi ngày</strong></div>
+                <div>
+                    <span class="eyebrow">KHÔNG GIAN HỌC TẬP</span><br />
+                    <strong>Học tập chủ động, tiến bộ mỗi ngày</strong></div>
                 @if (UserSession.CurrentUser is { } user)
                 {
                     <div class="account-toolbar">
@@ -55,7 +59,7 @@ else
                 }
                 else
                 {
-                    <a class="top-pill" href="/login">Đăng nhập quản lý</a>
+                    <a class="top-pill" href="/login">Đăng nhập</a>
                 }
             </header>
             <div class="page-content">

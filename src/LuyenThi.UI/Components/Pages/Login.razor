@@ -13,8 +13,7 @@
     <label>Tên đăng nhập<input @bind="username" @bind:event="oninput" autocomplete="username" @onkeydown="HandleEnter" /></label>
     <label>Mật khẩu<input type="password" @bind="password" @bind:event="oninput" autocomplete="current-password" @onkeydown="HandleEnter" /></label>
     <button class="button primary full" @onclick="SignIn">Đăng nhập</button>
-    <div class="notice auth-notice">Tài khoản quản trị được tạo tự động khi khởi tạo hệ thống. Thông tin đăng nhập mặc định xem trong <code>README.md</code>; hệ thống sẽ yêu cầu đổi mật khẩu ngay lần đăng nhập đầu.</div>
-    <a class="text-link" href="/exams">Xem đề thi có sẵn →</a>
+    <div class="notice auth-notice"><a class="text-danger fw-bold fs-5 text-uppercase" href="/exams">Xem đề thi có sẵn <span class="fs-2"> →</span></a></div>
 </section>
 
 @code {
