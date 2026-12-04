@@ -4,40 +4,29 @@ using LuyenThi.Domain;
 
 namespace LuyenThi.Application;
 
-public sealed class ExamService(IExamRepository repository, IQuestionGenerator questionGenerator, IExamAccessPolicy accessPolicy) : IExamService
+public sealed class ExamService(IExamRepository repository, IQuestionGenerator questionGenerator, IExamAccessPolicy accessPolicy, IDataChangeNotifier changeNotifier) : IExamService
 {
+    // Serializes read-modify-write operations within this process so two concurrent
+    // requests cannot both read the same attempt/bank and then overwrite each other.
+    // The service itself is stateless: every call loads fresh data from the repository.
     private readonly SemaphoreSlim gate = new(1, 1);
-    private AppState? state;
 
-    private async Task<AppState> StateAsync()
-    {
-        if (state is not null) return state;
-        await gate.WaitAsync();
-        try { state ??= await repository.LoadAsync(); }
-        finally { gate.Release(); }
-        return state;
-    }
-
-    private async Task MutateAsync(Func<AppState, Task> change)
+    private async Task MutateAsync(Func<AppState, Task> change, bool notify = true)
     {
         await gate.WaitAsync();
         try
         {
-            state ??= await repository.LoadAsync();
+            var state = await repository.LoadAsync();
             await change(state);
         }
-        catch
-        {
-            state = null;
-            throw;
-        }
         finally { gate.Release(); }
+        if (notify) changeNotifier.NotifyChanged();
     }
 
     public async Task<AppState> GetStateAsync(Guid actorId)
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
-        var current = await StateAsync();
+        var current = await repository.LoadAsync();
         if (await accessPolicy.IsAdministratorAsync(actorId)) return current;
 
         var ownedPaperIds = current.Papers.Where(paper => paper.OwnerId == actorId).Select(paper => paper.Id).ToHashSet();
@@ -54,7 +43,7 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
 
     public async Task<AppState> GetPublicCatalogAsync()
     {
-        var current = await StateAsync();
+        var current = await repository.LoadAsync();
         return new AppState
         {
             Banks = current.Banks.Select(bank => new QuestionBank { Id = bank.Id, Name = bank.Name, Topic = bank.Topic, OwnerId = bank.OwnerId }).ToList(),
@@ -72,10 +61,21 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         };
     }
 
-    public async Task<ExamPaper?> GetPaperAsync(Guid paperId)
+    public async Task<ExamPaper?> GetPaperForExamAsync(Guid paperId)
     {
-        var current = await StateAsync();
-        return current.Papers.FirstOrDefault(paper => paper.Id == paperId);
+        var paper = (await repository.LoadAsync()).Papers.FirstOrDefault(p => p.Id == paperId);
+        return paper is null ? null : SanitizeForExam(paper);
+    }
+
+    public async Task<ExamPaper?> GetPaperForReviewAsync(Guid attemptId, string? accessToken = null, Guid? actorId = null)
+    {
+        var state = await repository.LoadAsync();
+        var attempt = state.Attempts.FirstOrDefault(a => a.Id == attemptId);
+        if (attempt is null) return null;
+        var paper = state.Papers.FirstOrDefault(p => p.Id == attempt.ExamPaperId);
+        if (paper is null) return null;
+        await EnsureCanViewAttemptAsync(attempt, paper, accessToken, actorId);
+        return attempt.IsSubmitted ? paper : null;
     }
 
     public async Task<Guid> CreateBankAsync(Guid actorId, string name, string topic)
@@ -83,11 +83,7 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Vui lòng nhập tên danh sách.");
         var bank = new QuestionBank { OwnerId = actorId, Name = name.Trim(), Topic = topic.Trim() };
-        await MutateAsync(async s =>
-        {
-            await repository.InsertBankAsync(bank);
-            s.Banks.Add(bank);
-        });
+        await MutateAsync(_ => repository.InsertBankAsync(bank));
         return bank.Id;
     }
 
@@ -95,30 +91,24 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Vui lòng nhập tên danh sách.");
-        var existing = RequireBank(await StateAsync(), bankId);
-        await accessPolicy.EnsureCanManageAsync(actorId, existing.OwnerId);
         var trimmedName = name.Trim();
         var trimmedTopic = topic.Trim();
         await MutateAsync(async s =>
         {
             var bank = RequireBank(s, bankId);
+            await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
             await repository.UpdateBankAsync(bankId, trimmedName, trimmedTopic);
-            bank.Name = trimmedName;
-            bank.Topic = trimmedTopic;
         });
     }
 
     public async Task DeleteBankAsync(Guid actorId, Guid bankId)
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
-        var existing = RequireBank(await StateAsync(), bankId);
-        await accessPolicy.EnsureCanManageAsync(actorId, existing.OwnerId);
         await MutateAsync(async s =>
         {
             var bank = RequireBank(s, bankId);
+            await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
             await repository.DeleteBankAsync(bankId);
-            s.AiDrafts.RemoveAll(draft => draft.BankId == bankId);
-            s.Banks.Remove(bank);
         });
     }
 
@@ -126,13 +116,11 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
         ValidateQuestion(question);
-        var bankToUpdate = RequireBank(await StateAsync(), bankId);
-        await accessPolicy.EnsureCanManageAsync(actorId, bankToUpdate.OwnerId);
         await MutateAsync(async s =>
         {
             var bank = RequireBank(s, bankId);
+            await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
             await repository.InsertQuestionsAsync(bankId, [question]);
-            bank.Questions.Add(question);
         });
         return question.Id;
     }
@@ -141,8 +129,6 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
         ValidateQuestion(question);
-        var bankToUpdate = RequireBank(await StateAsync(), bankId);
-        await accessPolicy.EnsureCanManageAsync(actorId, bankToUpdate.OwnerId);
         var normalized = new Question
         {
             Id = question.Id,
@@ -154,27 +140,23 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         await MutateAsync(async s =>
         {
             var bank = RequireBank(s, bankId);
-            var existing = bank.Questions.FirstOrDefault(q => q.Id == question.Id) ?? throw new InvalidOperationException("Không tìm thấy câu hỏi cần sửa trong danh sách này.");
+            await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
+            if (bank.Questions.All(q => q.Id != question.Id))
+                throw new InvalidOperationException("Không tìm thấy câu hỏi cần sửa trong danh sách này.");
             await repository.UpdateQuestionAsync(normalized);
-            existing.Prompt = normalized.Prompt;
-            existing.Options = normalized.Options;
-            existing.CorrectOptionIndex = normalized.CorrectOptionIndex;
-            existing.Explanation = normalized.Explanation;
         });
     }
 
     public async Task DeleteQuestionAsync(Guid actorId, Guid bankId, Guid questionId)
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
-        var existing = RequireBank(await StateAsync(), bankId);
-        await accessPolicy.EnsureCanManageAsync(actorId, existing.OwnerId);
         await MutateAsync(async s =>
         {
             var bank = RequireBank(s, bankId);
-            if (!bank.Questions.Any(q => q.Id == questionId))
+            await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
+            if (bank.Questions.All(q => q.Id != questionId))
                 throw new InvalidOperationException("Không tìm thấy câu hỏi cần xóa trong danh sách này.");
             await repository.DeleteQuestionAsync(bankId, questionId);
-            bank.Questions.RemoveAll(question => question.Id == questionId);
         });
     }
 
@@ -184,13 +166,11 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         var questions = CsvQuestions.Parse(csv);
         if (questions.Count == 0) throw new InvalidOperationException("Không tìm thấy câu hỏi hợp lệ trong tệp CSV.");
         foreach (var question in questions) ValidateQuestion(question);
-        var existing = RequireBank(await StateAsync(), bankId);
-        await accessPolicy.EnsureCanManageAsync(actorId, existing.OwnerId);
         await MutateAsync(async s =>
         {
             var bank = RequireBank(s, bankId);
+            await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
             await repository.InsertQuestionsAsync(bankId, questions);
-            bank.Questions.AddRange(questions);
         });
         return questions.Count;
     }
@@ -200,9 +180,6 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
         if (setup.BankIds.Count == 0) throw new InvalidOperationException("Chọn ít nhất một danh sách câu hỏi.");
         if (setup.QuestionCount < 1) throw new InvalidOperationException("Số câu phải lớn hơn 0.");
-        var currentState = await StateAsync();
-        var sourceBanks = setup.BankIds.Distinct().Select(id => RequireBank(currentState, id)).ToList();
-        foreach (var bank in sourceBanks.Where(bank => bank.OwnerId is not null)) await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
         var paper = new ExamPaper
         {
             OwnerId = actorId,
@@ -213,7 +190,8 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         };
         await MutateAsync(async s =>
         {
-            var banks = paper.SourceBankIds.Select(id => s.Banks.FirstOrDefault(b => b.Id == id) ?? throw new InvalidOperationException("Danh sách câu hỏi không còn tồn tại.")).ToList();
+            var banks = paper.SourceBankIds.Select(id => RequireBank(s, id)).ToList();
+            foreach (var bank in banks.Where(bank => bank.OwnerId is not null)) await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
             var pool = banks.SelectMany(b => b.Questions).ToList();
             if (pool.Count < setup.QuestionCount) throw new InvalidOperationException($"Các danh sách đã chọn có {pool.Count} câu, ít hơn số câu yêu cầu.");
             if (setup.Shuffle) pool = pool.OrderBy(_ => Random.Shared.Next()).ToList();
@@ -223,7 +201,6 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
                 Explanation = q.Explanation, Points = paper.PointsPerQuestion
             }).ToList();
             await repository.InsertPaperAsync(paper);
-            s.Papers.Add(paper);
         });
         return paper.Id;
     }
@@ -231,13 +208,13 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
     public async Task UpdatePaperAsync(Guid actorId, Guid paperId, string name, int durationMinutes)
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
-        var existing = (await StateAsync()).Papers.FirstOrDefault(p => p.Id == paperId) ?? throw new InvalidOperationException("Không tìm thấy đề thi.");
-        await accessPolicy.EnsureCanManageAsync(actorId, existing.OwnerId);
+        if (string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("Vui lòng nhập tên đề thi.");
+        if (durationMinutes is < 1 or > 300) throw new InvalidOperationException("Thời gian làm bài phải từ 1 đến 300 phút.");
+        var trimmedName = name.Trim();
         await MutateAsync(async s =>
         {
-            if (string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("Vui lòng nhập tên đề thi.");
-            if (durationMinutes is < 1 or > 300) throw new InvalidOperationException("Thời gian làm bài phải từ 1 đến 300 phút.");
             var paper = s.Papers.FirstOrDefault(p => p.Id == paperId) ?? throw new InvalidOperationException("Không tìm thấy đề thi.");
+            await accessPolicy.EnsureCanManageAsync(actorId, paper.OwnerId);
             var now = DateTimeOffset.UtcNow;
             if (s.Attempts.Any(attempt => attempt.ExamPaperId == paperId && !attempt.IsSubmitted && now < attempt.StartedAt.AddMinutes(paper.DurationMinutes)))
                 throw new InvalidOperationException("Không thể sửa đề khi đang có người làm bài.");
@@ -247,23 +224,18 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
                 attempt.SubmittedAt = attempt.StartedAt.AddMinutes(paper.DurationMinutes);
                 await repository.UpdateAttemptAsync(attempt);
             }
-            var trimmedName = name.Trim();
             await repository.UpdatePaperAsync(paperId, trimmedName, durationMinutes);
-            paper.Name = trimmedName;
-            paper.DurationMinutes = durationMinutes;
         });
     }
 
     public async Task DeletePaperAsync(Guid actorId, Guid paperId)
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
-        var existing = (await StateAsync()).Papers.FirstOrDefault(p => p.Id == paperId) ?? throw new InvalidOperationException("Không tìm thấy đề thi.");
-        await accessPolicy.EnsureCanManageAsync(actorId, existing.OwnerId);
         await MutateAsync(async s =>
         {
             var paper = s.Papers.FirstOrDefault(p => p.Id == paperId) ?? throw new InvalidOperationException("Không tìm thấy đề thi.");
+            await accessPolicy.EnsureCanManageAsync(actorId, paper.OwnerId);
             await repository.ArchivePaperAsync(paperId);
-            paper.IsArchived = true;
         });
     }
 
@@ -283,7 +255,6 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
             var paper = s.Papers.FirstOrDefault(p => p.Id == paperId) ?? throw new InvalidOperationException("Không tìm thấy đề thi.");
             if (paper.IsArchived) throw new InvalidOperationException("Đề thi này không còn trong thư viện.");
             await repository.InsertAttemptAsync(attempt);
-            s.Attempts.Add(attempt);
         });
         return new StartedAttempt(attempt.Id, attempt.AccessToken);
     }
@@ -293,7 +264,7 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         await gate.WaitAsync();
         try
         {
-            state ??= await repository.LoadAsync();
+            var state = await repository.LoadAsync();
             var attempt = state.Attempts.FirstOrDefault(a => a.Id == attemptId);
             if (attempt is null) return null;
             var paper = state.Papers.FirstOrDefault(p => p.Id == attempt.ExamPaperId);
@@ -309,7 +280,7 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         finally { gate.Release(); }
     }
 
-    public Task SaveAnswerAsync(Guid attemptId, Guid questionId, int optionIndex, string? accessToken = null, Guid? actorId = null) => MutateAsync(async s =>
+    public Task SaveAnswerAsync(Guid attemptId, Guid questionId, int optionIndex, string? accessToken = null) => MutateAsync(async s =>
     {
         var (attempt, paper) = RequireAttempt(s, attemptId);
         EnsureCanMutateAttempt(attempt, accessToken);
@@ -319,9 +290,9 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         attempt.Answers[questionId] = optionIndex;
         attempt.SkippedQuestionIds.Remove(questionId);
         await repository.UpdateAttemptAsync(attempt);
-    });
+    }, notify: false);
 
-    public Task MarkSkippedAsync(Guid attemptId, Guid questionId, string? accessToken = null, Guid? actorId = null) => MutateAsync(async s =>
+    public Task MarkSkippedAsync(Guid attemptId, Guid questionId, string? accessToken = null) => MutateAsync(async s =>
     {
         var (attempt, paper) = RequireAttempt(s, attemptId);
         EnsureCanMutateAttempt(attempt, accessToken);
@@ -331,9 +302,9 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
             attempt.SkippedQuestionIds.Add(questionId);
             await repository.UpdateAttemptAsync(attempt);
         }
-    });
+    }, notify: false);
 
-    public Task SubmitAsync(Guid attemptId, string? accessToken = null, Guid? actorId = null) => MutateAsync(async s =>
+    public Task SubmitAsync(Guid attemptId, string? accessToken = null) => MutateAsync(async s =>
     {
         var (attempt, paper) = RequireAttempt(s, attemptId);
         EnsureCanMutateAttempt(attempt, accessToken);
@@ -350,16 +321,16 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
             throw new UnauthorizedAccessException("Chỉ quản trị viên mới được xóa bài thi.");
         await MutateAsync(async s =>
         {
-            var attempt = s.Attempts.FirstOrDefault(a => a.Id == attemptId) ?? throw new InvalidOperationException("Không tìm thấy lượt thi.");
+            if (s.Attempts.All(a => a.Id != attemptId))
+                throw new InvalidOperationException("Không tìm thấy lượt thi.");
             await repository.DeleteAttemptAsync(attemptId);
-            s.Attempts.Remove(attempt);
         });
     }
 
     public async Task GenerateAiDraftsAsync(Guid actorId, Guid bankId, int count)
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
-        var snapshot = await StateAsync();
+        var snapshot = await repository.LoadAsync();
         var bank = snapshot.Banks.FirstOrDefault(b => b.Id == bankId) ?? throw new InvalidOperationException("Không tìm thấy danh sách câu hỏi.");
         await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
         var questions = await questionGenerator.GenerateAsync(bank, Math.Clamp(count, 1, 20));
@@ -368,25 +339,20 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         {
             _ = RequireBank(s, bankId);
             await repository.InsertAiDraftsAsync(drafts);
-            s.AiDrafts.AddRange(drafts);
         });
     }
 
     public async Task ReviewAiDraftAsync(Guid actorId, Guid draftId, bool accept)
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
-        var existingDraft = (await StateAsync()).AiDrafts.FirstOrDefault(d => d.Id == draftId) ?? throw new InvalidOperationException("Không tìm thấy câu hỏi gợi ý.");
-        var existingBank = RequireBank(await StateAsync(), existingDraft.BankId);
-        await accessPolicy.EnsureCanManageAsync(actorId, existingBank.OwnerId);
         await MutateAsync(async s =>
         {
             var draft = s.AiDrafts.FirstOrDefault(d => d.Id == draftId) ?? throw new InvalidOperationException("Không tìm thấy câu hỏi gợi ý.");
             var bank = RequireBank(s, draft.BankId);
+            await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
             if (draft.ReviewState != "Pending") return;
             var nextState = accept ? "Accepted" : "Rejected";
             await repository.UpdateAiDraftStateAsync(draft.Id, nextState, accept ? draft.Question : null, accept ? bank.Id : null);
-            if (accept) bank.Questions.Add(draft.Question);
-            draft.ReviewState = nextState;
         });
     }
 
@@ -408,7 +374,9 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
 
     private static bool HasValidToken(ExamAttempt attempt, string? accessToken)
     {
-        if (string.IsNullOrEmpty(attempt.AccessToken)) return true;
+        // Lượt thi không có token (dữ liệu cũ trước khi có cơ chế token) KHÔNG bao giờ được
+        // coi là hợp lệ qua đường token — chỉ chủ đề/Admin xem lại được thông qua actorId.
+        if (string.IsNullOrEmpty(attempt.AccessToken)) return false;
         if (string.IsNullOrEmpty(accessToken)) return false;
         return CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(attempt.AccessToken),
@@ -434,4 +402,26 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
         if (q.Options.Any(string.IsNullOrWhiteSpace)) throw new InvalidOperationException("Mỗi phương án trả lời cần có nội dung.");
         if (q.CorrectOptionIndex < 0 || q.CorrectOptionIndex >= q.Options.Count) throw new InvalidOperationException("Đáp án đúng không hợp lệ.");
     }
+
+    private static ExamPaper SanitizeForExam(ExamPaper paper) => new()
+    {
+        Id = paper.Id,
+        OwnerId = paper.OwnerId,
+        Name = paper.Name,
+        SourceBankIds = [.. paper.SourceBankIds],
+        DurationMinutes = paper.DurationMinutes,
+        PointsPerQuestion = paper.PointsPerQuestion,
+        CreatedAt = paper.CreatedAt,
+        IsArchived = paper.IsArchived,
+        Questions = paper.Questions.Select(q => new PaperQuestion
+        {
+            Id = q.Id,
+            SourceQuestionId = q.SourceQuestionId,
+            Prompt = q.Prompt,
+            Options = [.. q.Options],
+            CorrectOptionIndex = -1,
+            Explanation = "",
+            Points = q.Points
+        }).ToList()
+    };
 }

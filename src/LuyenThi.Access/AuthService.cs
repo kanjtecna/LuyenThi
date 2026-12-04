@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using LuyenThi.Application;
 
 namespace LuyenThi.Access;
@@ -7,32 +6,44 @@ internal sealed class AuthService(IAccountRepository repository) : IAuthService,
 {
     private const int MaxFailedAttempts = 5;
     private static readonly TimeSpan LockoutWindow = TimeSpan.FromMinutes(5);
-    private readonly ConcurrentDictionary<string, FailedAttempt> failedAttempts = new(StringComparer.OrdinalIgnoreCase);
+
+    // Hash "giả" dùng để đốt cùng một lượng thời gian PBKDF2 khi tài khoản không tồn tại
+    // hoặc đã bị khóa, nhằm tránh lộ username qua thời gian phản hồi (timing side-channel).
+    private static readonly string DummyPasswordHash = PasswordHashing.Hash("luyenthi-timing-equalizer-password");
 
     public async Task<SignedInUser?> AuthenticateAsync(string username, string password)
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password)) return null;
-        var normalized = username.Trim();
+        var key = username.Trim().ToUpperInvariant();
         var now = DateTimeOffset.UtcNow;
-        if (failedAttempts.TryGetValue(normalized, out var failed) && failed.Failures >= MaxFailedAttempts && now - failed.LastFailure < LockoutWindow)
+
+        var failed = await repository.GetFailedLoginAsync(key);
+        if (failed.Failures >= MaxFailedAttempts && now - failed.LastFailure < LockoutWindow)
             throw new InvalidOperationException("Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau vài phút.");
 
-        var account = await repository.FindByUsernameAsync(normalized);
-        if (account is null || !account.IsActive || !PasswordHashing.Verify(account.PasswordHash, password, out var needsRehash))
+        var account = await repository.FindByUsernameAsync(key);
+        var verified = false;
+        var needsRehash = false;
+        if (account is null || !account.IsActive)
         {
-            failedAttempts.AddOrUpdate(normalized,
-                _ => new FailedAttempt(1, now),
-                (_, existing) => new FailedAttempt(existing.Failures + 1, now));
+            PasswordHashing.Verify(DummyPasswordHash, password, out _);
+        }
+        else
+        {
+            verified = PasswordHashing.Verify(account.PasswordHash, password, out needsRehash);
+        }
+
+        if (!verified || account is null)
+        {
+            await repository.RecordFailedLoginAsync(key, now);
             return null;
         }
 
-        failedAttempts.TryRemove(normalized, out _);
+        await repository.ResetFailedLoginAsync(key);
         if (needsRehash)
             await repository.UpdatePasswordAsync(account.Id, PasswordHashing.Hash(password), account.MustChangePassword);
         return ToSignedInUser(account);
     }
-
-    private sealed record FailedAttempt(int Failures, DateTimeOffset LastFailure);
 
     public async Task<SignedInUser?> GetUserAsync(Guid actorId)
     {

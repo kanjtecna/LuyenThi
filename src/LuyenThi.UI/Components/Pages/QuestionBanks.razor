@@ -1,6 +1,8 @@
 @page "/banks"
+@implements IDisposable
 @inject IExamService Exams
 @inject IUserSession UserSession
+@inject IDataChangeNotifier DataChange
 
 <PageTitle>Ngân hàng câu hỏi · Luyện Thi</PageTitle>
 
@@ -210,10 +212,15 @@
 
     protected override async Task OnInitializedAsync()
     {
+        DataChange.Changed += OnDataChanged;
         if (UserSession.CurrentUser is not { MustChangePassword: false } user) return;
         state = await Exams.GetStateAsync(user.Id);
         selectedBankId = state.Banks.FirstOrDefault()?.Id ?? Guid.Empty;
     }
+
+    private void OnDataChanged() => _ = InvokeAsync(async () => { await Reload(); StateHasChanged(); });
+
+    public void Dispose() => DataChange.Changed -= OnDataChanged;
 
     private void InsertFraction() => draftPrompt += @"\frac{}{}";
     private void InsertSquareRoot() => draftPrompt += @"\sqrt{}";
@@ -221,7 +228,11 @@
     private void InsertPi() => draftPrompt += @"\pi";
     private void InsertLessEqual() => draftPrompt += "≤";
     private Guid ActorId => UserSession.CurrentUser!.Id;
-    private async Task Reload() => state = await Exams.GetStateAsync(ActorId);
+    private async Task Reload()
+    {
+        if (UserSession.CurrentUser is not { MustChangePassword: false } user) return;
+        state = await Exams.GetStateAsync(user.Id);
+    }
 
     private async Task CreateBank()
     {

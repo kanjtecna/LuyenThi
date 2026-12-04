@@ -1,6 +1,8 @@
 @page "/ai-review"
+@implements IDisposable
 @inject IExamService Exams
 @inject IUserSession UserSession
+@inject IDataChangeNotifier DataChange
 
 <PageTitle>Duyệt câu hỏi AI · Luyện Thi</PageTitle>
 <div class="page-title-row"><div><span class="eyebrow">TRỢ LÝ SOẠN ĐỀ</span><h1>Duyệt câu hỏi gợi ý</h1><p class="muted">Tạo bản nháp theo chủ đề, sau đó duyệt trước khi đưa vào ngân hàng.</p></div></div>
@@ -20,11 +22,21 @@
     private List<AiQuestionDraft> Pending => state?.AiDrafts.Where(d => d.ReviewState == "Pending").ToList() ?? [];
     protected override async Task OnInitializedAsync()
     {
+        DataChange.Changed += OnDataChanged;
         if (UserSession.CurrentUser is not { MustChangePassword: false } user) return;
         state = await Exams.GetStateAsync(user.Id);
         bankId = EditableBanks.FirstOrDefault()?.Id ?? Guid.Empty;
     }
-    private async Task Reload() => state = await Exams.GetStateAsync(ActorId);
+
+    private void OnDataChanged() => _ = InvokeAsync(async () => { await Reload(); StateHasChanged(); });
+
+    public void Dispose() => DataChange.Changed -= OnDataChanged;
+
+    private async Task Reload()
+    {
+        if (UserSession.CurrentUser is not { MustChangePassword: false } user) return;
+        state = await Exams.GetStateAsync(user.Id);
+    }
     private async Task Generate() { try { await Exams.GenerateAiDraftsAsync(ActorId, bankId, count); error = null; await Reload(); } catch (Exception ex) { error = ex.Message; } }
     private async Task Review(Guid id, bool accept) { try { await Exams.ReviewAiDraftAsync(ActorId, id, accept); await Reload(); } catch (Exception ex) { error = ex.Message; } }
 }

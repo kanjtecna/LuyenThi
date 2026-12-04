@@ -46,7 +46,12 @@ internal interface IAccountRepository
     Task InsertAsync(StoredAccount account, CancellationToken cancellationToken = default);
     Task UpdatePasswordAsync(Guid id, string passwordHash, bool mustChangePassword, CancellationToken cancellationToken = default);
     Task SetActiveAsync(Guid id, bool isActive, CancellationToken cancellationToken = default);
+    Task<FailedLoginState> GetFailedLoginAsync(string normalizedUsername, CancellationToken cancellationToken = default);
+    Task RecordFailedLoginAsync(string normalizedUsername, DateTimeOffset at, CancellationToken cancellationToken = default);
+    Task ResetFailedLoginAsync(string normalizedUsername, CancellationToken cancellationToken = default);
 }
+
+internal sealed record FailedLoginState(int Failures, DateTimeOffset LastFailure);
 
 internal sealed class StoredAccount
 {

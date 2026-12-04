@@ -85,6 +85,42 @@ internal sealed class SqliteAccountRepository : IAccountRepository
             throw new InvalidOperationException("Không tìm thấy tài khoản cần cập nhật.");
     }
 
+    public async Task<FailedLoginState> GetFailedLoginAsync(string normalizedUsername, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Failures, LastFailure FROM FailedLoginAttempts WHERE Username = $username LIMIT 1;";
+        command.Parameters.AddWithValue("$username", normalizedUsername);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken)) return new FailedLoginState(0, DateTimeOffset.MinValue);
+        return new FailedLoginState(reader.GetInt32(0), DateTimeOffset.Parse(reader.GetString(1), CultureInfo.InvariantCulture));
+    }
+
+    public async Task RecordFailedLoginAsync(string normalizedUsername, DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO FailedLoginAttempts(Username, Failures, LastFailure) VALUES ($username, 1, $at)
+            ON CONFLICT(Username) DO UPDATE SET Failures = Failures + 1, LastFailure = $at;
+            """;
+        command.Parameters.AddWithValue("$username", normalizedUsername);
+        command.Parameters.AddWithValue("$at", at.ToString("O", CultureInfo.InvariantCulture));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task ResetFailedLoginAsync(string normalizedUsername, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM FailedLoginAttempts WHERE Username = $username;";
+        command.Parameters.AddWithValue("$username", normalizedUsername);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     private async Task EnsureInitializedAsync(CancellationToken cancellationToken)
     {
         if (initialized) return;
@@ -111,6 +147,18 @@ internal sealed class SqliteAccountRepository : IAccountRepository
                     );
                     """;
                 await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await using (var failedLogin = connection.CreateCommand())
+            {
+                failedLogin.CommandText = """
+                    CREATE TABLE IF NOT EXISTS FailedLoginAttempts (
+                        Username TEXT PRIMARY KEY NOT NULL,
+                        Failures INTEGER NOT NULL,
+                        LastFailure TEXT NOT NULL
+                    );
+                    """;
+                await failedLogin.ExecuteNonQueryAsync(cancellationToken);
             }
 
             await using (var count = connection.CreateCommand())

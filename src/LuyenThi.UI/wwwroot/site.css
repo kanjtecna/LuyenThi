@@ -1143,7 +1143,7 @@ textarea {
 
 .history-table {
     padding: 0;
-    overflow: hidden
+    overflow-x: auto;
 }
 
 .history-head, .history-row {

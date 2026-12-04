@@ -1,6 +1,8 @@
 @page "/exams"
+@implements IDisposable
 @inject IExamService Exams
 @inject IUserSession UserSession
+@inject IDataChangeNotifier DataChange
 
 <PageTitle>Đề thi có sẵn · Luyện Thi</PageTitle>
 
@@ -125,7 +127,14 @@ else
         .ToList() ?? [];
 
     protected override async Task OnInitializedAsync()
-        => state = await Exams.GetPublicCatalogAsync();
+    {
+        DataChange.Changed += OnDataChanged;
+        state = await Exams.GetPublicCatalogAsync();
+    }
+
+    private void OnDataChanged() => _ = InvokeAsync(async () => { state = await Exams.GetPublicCatalogAsync(); StateHasChanged(); });
+
+    public void Dispose() => DataChange.Changed -= OnDataChanged;
 
     private void BeginEdit(ExamPaper paper)
     {

@@ -9,7 +9,8 @@
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 <body>
-    <ExamApp @rendermode="InteractiveServer" />
+    <ExamApp @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <script src="_content/LuyenThi.UI/auth.js"></script>
     <script src="_framework/blazor.web.js"></script>
 </body>
 </html>

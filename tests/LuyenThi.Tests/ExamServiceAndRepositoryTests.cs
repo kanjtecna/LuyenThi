@@ -28,7 +28,7 @@ public sealed class ExamServiceAndRepositoryTests : IDisposable
         await auth.ChangePasswordAsync(teacherId, "Teacher@123", "TeacherNew@123");
 
         var examRepo = new SqliteExamRepository(dbPath);
-        var service = new ExamService(examRepo, new DemoQuestionGenerator(), auth);
+        var service = new ExamService(examRepo, new DemoQuestionGenerator(), auth, new DataChangeNotifier());
         return (service, admin.Id, teacherId);
     }
 
@@ -78,26 +78,43 @@ public sealed class ExamServiceAndRepositoryTests : IDisposable
         var demoBank = teacherState.Banks[0];
 
         var paperId = await service.CreatePaperAsync(teacherId, new PaperSetup("Đề kiểm tra", [demoBank.Id], 2, 2.5m, 15, Shuffle: false));
-        var paper = (await service.GetPaperAsync(paperId))!;
-        Assert.Equal(2, paper.Questions.Count);
+
+        // H1: the exam-facing paper must not expose correct answers/explanations.
+        var examPaper = (await service.GetPaperForExamAsync(paperId))!;
+        Assert.Equal(2, examPaper.Questions.Count);
+        Assert.All(examPaper.Questions, q => Assert.Equal(-1, q.CorrectOptionIndex));
+        Assert.All(examPaper.Questions, q => Assert.Equal("", q.Explanation));
+
+        // The full answer key is still available from the repository (used to script the correct answer).
+        var fullPaper = (await new SqliteExamRepository(dbPath).LoadAsync(TestContext.Current.CancellationToken)).Papers.First(p => p.Id == paperId);
+        var correctIndex = fullPaper.Questions[0].CorrectOptionIndex;
 
         var started = await service.StartAttemptAsync(paperId, new ParticipantInfo("Nguyễn Văn A", "HS01", "9A1"));
         Assert.False(string.IsNullOrWhiteSpace(started.AccessToken));
 
         // Without token or wrong token -> UnauthorizedAccessException
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.GetAttemptAsync(started.AttemptId));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SaveAnswerAsync(started.AttemptId, paper.Questions[0].Id, 0, "wrong-token"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SaveAnswerAsync(started.AttemptId, fullPaper.Questions[0].Id, 0, "wrong-token"));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SubmitAsync(started.AttemptId, "wrong-token"));
 
+        // H1: answers are not exposed for review until the attempt is submitted.
+        Assert.Null(await service.GetPaperForReviewAsync(started.AttemptId, started.AccessToken));
+
         // With valid token -> can answer, skip, and submit
-        await service.SaveAnswerAsync(started.AttemptId, paper.Questions[0].Id, paper.Questions[0].CorrectOptionIndex, started.AccessToken);
-        await service.MarkSkippedAsync(started.AttemptId, paper.Questions[1].Id, started.AccessToken);
+        await service.SaveAnswerAsync(started.AttemptId, fullPaper.Questions[0].Id, correctIndex, started.AccessToken);
+        await service.MarkSkippedAsync(started.AttemptId, fullPaper.Questions[1].Id, started.AccessToken);
         await service.SubmitAsync(started.AttemptId, started.AccessToken);
 
         var submitted = await service.GetAttemptAsync(started.AttemptId, started.AccessToken);
         Assert.NotNull(submitted);
         Assert.True(submitted.IsSubmitted);
         Assert.Equal(2.5m, submitted.Score);
+
+        // H1: after submission, the token holder can see the full answer key.
+        var reviewPaper = await service.GetPaperForReviewAsync(started.AttemptId, started.AccessToken);
+        Assert.NotNull(reviewPaper);
+        Assert.Equal(fullPaper.Questions[0].CorrectOptionIndex, reviewPaper.Questions[0].CorrectOptionIndex);
+        Assert.Equal(fullPaper.Questions[0].Explanation, reviewPaper.Questions[0].Explanation);
 
         // Paper owner (teacherId) and Admin can view attempt without student token
         var ownerView = await service.GetAttemptAsync(started.AttemptId, actorId: teacherId);
@@ -110,5 +127,33 @@ public sealed class ExamServiceAndRepositoryTests : IDisposable
         await service.DeleteAttemptAsync(adminId, started.AttemptId);
         var afterDelete = await new SqliteExamRepository(dbPath).LoadAsync(TestContext.Current.CancellationToken);
         Assert.DoesNotContain(afterDelete.Attempts, a => a.Id == started.AttemptId);
+    }
+
+    [Fact]
+    public async Task LegacyAttemptWithoutToken_IsProtectedFromAnonymousAccess()
+    {
+        var (service, _, teacherId) = await CreateSutAsync();
+        var teacherState = await service.GetStateAsync(teacherId);
+        var demoBank = teacherState.Banks[0];
+
+        var paperId = await service.CreatePaperAsync(teacherId, new PaperSetup("Đề cũ", [demoBank.Id], 1, 1m, 15, Shuffle: false));
+
+        // Mô phỏng lượt thi cũ được tạo trước khi có cơ chế AccessToken.
+        var legacy = new ExamAttempt
+        {
+            ExamPaperId = paperId,
+            ParticipantName = "Học sinh cũ",
+            AccessToken = ""
+        };
+        await new SqliteExamRepository(dbPath).InsertAttemptAsync(legacy, TestContext.Current.CancellationToken);
+
+        // Người ẩn danh (không token) KHÔNG được xem hoặc sửa lượt thi cũ.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.GetAttemptAsync(legacy.Id));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SubmitAsync(legacy.Id));
+
+        // Chủ đề vẫn xem lại được thông qua actorId.
+        var ownerView = await service.GetAttemptAsync(legacy.Id, actorId: teacherId);
+        Assert.NotNull(ownerView);
+        Assert.Equal(legacy.Id, ownerView.Id);
     }
 }

@@ -83,18 +83,7 @@ internal sealed class WebAuthSessionClient(IJSRuntime js, IUserSession userSessi
 
     public async Task<SignedInUser?> SignInAsync(string username, string password)
     {
-        var result = await js.InvokeAsync<AuthFetchResult>("eval", $$"""
-            (async () => {
-                const res = await fetch('/auth/login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'same-origin',
-                    body: JSON.stringify({ username: {{JsonSerializer.Serialize(username)}}, password: {{JsonSerializer.Serialize(password)}} })
-                });
-                const text = await res.text();
-                return { status: res.status, body: text };
-            })()
-            """);
+        var result = await js.InvokeAsync<AuthFetchResult>("luyenThiAuth.login", username, password);
 
         if (result.Status == (int)HttpStatusCode.Unauthorized) return null;
         if (result.Status >= 400)
@@ -111,7 +100,7 @@ internal sealed class WebAuthSessionClient(IJSRuntime js, IUserSession userSessi
     public async Task RefreshAsync(SignedInUser user)
     {
         userSession.SignIn(user);
-        await js.InvokeVoidAsync("eval", "fetch('/auth/refresh', { method: 'POST', credentials: 'same-origin' })");
+        await js.InvokeVoidAsync("luyenThiAuth.refresh");
     }
 
     public Task SignOutAsync()

@@ -31,7 +31,8 @@ public interface IExamService
 {
     Task<AppState> GetStateAsync(Guid actorId);
     Task<AppState> GetPublicCatalogAsync();
-    Task<ExamPaper?> GetPaperAsync(Guid paperId);
+    Task<ExamPaper?> GetPaperForExamAsync(Guid paperId);
+    Task<ExamPaper?> GetPaperForReviewAsync(Guid attemptId, string? accessToken = null, Guid? actorId = null);
     Task<Guid> CreateBankAsync(Guid actorId, string name, string topic);
     Task UpdateBankAsync(Guid actorId, Guid bankId, string name, string topic);
     Task DeleteBankAsync(Guid actorId, Guid bankId);
@@ -44,9 +45,9 @@ public interface IExamService
     Task DeletePaperAsync(Guid actorId, Guid paperId);
     Task<StartedAttempt> StartAttemptAsync(Guid paperId, ParticipantInfo participant);
     Task<ExamAttempt?> GetAttemptAsync(Guid attemptId, string? accessToken = null, Guid? actorId = null);
-    Task SaveAnswerAsync(Guid attemptId, Guid questionId, int optionIndex, string? accessToken = null, Guid? actorId = null);
-    Task MarkSkippedAsync(Guid attemptId, Guid questionId, string? accessToken = null, Guid? actorId = null);
-    Task SubmitAsync(Guid attemptId, string? accessToken = null, Guid? actorId = null);
+    Task SaveAnswerAsync(Guid attemptId, Guid questionId, int optionIndex, string? accessToken = null);
+    Task MarkSkippedAsync(Guid attemptId, Guid questionId, string? accessToken = null);
+    Task SubmitAsync(Guid attemptId, string? accessToken = null);
     Task DeleteAttemptAsync(Guid actorId, Guid attemptId);
     Task GenerateAiDraftsAsync(Guid actorId, Guid bankId, int count);
     Task ReviewAiDraftAsync(Guid actorId, Guid draftId, bool accept);

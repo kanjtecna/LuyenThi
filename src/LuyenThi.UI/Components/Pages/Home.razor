@@ -1,6 +1,8 @@
 @page "/"
+@implements IDisposable
 @inject IExamService Exams
 @inject IUserSession UserSession
+@inject IDataChangeNotifier DataChange
 
 <PageTitle>Tổng quan · Luyện Thi</PageTitle>
 <div class="welcome-row"><div><span class="eyebrow">@WeekdayGreeting(), BẮT ĐẦU NHẸ NHÀNG</span><h1>Chào mừng bạn trở lại <span>✦</span></h1><p class="muted">Tạo một đề thi ngắn để khởi động nhịp học hôm nay.</p></div><a class="button primary" href="/build">Bắt đầu làm đề <span>→</span></a></div>
@@ -14,9 +16,20 @@
     private decimal Average => state?.Attempts.Where(a => a.IsSubmitted).Select(a => a.Score).DefaultIfEmpty(0).Average() ?? 0;
     protected override async Task OnInitializedAsync()
     {
+        DataChange.Changed += OnDataChanged;
         if (UserSession.CurrentUser is not { MustChangePassword: false } user) return;
         state = await Exams.GetStateAsync(user.Id);
     }
+
+    private async Task ReloadAsync()
+    {
+        if (UserSession.CurrentUser is not { MustChangePassword: false } user) return;
+        state = await Exams.GetStateAsync(user.Id);
+    }
+
+    private void OnDataChanged() => _ = InvokeAsync(async () => { await ReloadAsync(); StateHasChanged(); });
+
+    public void Dispose() => DataChange.Changed -= OnDataChanged;
 
     private static string WeekdayGreeting()
     {
