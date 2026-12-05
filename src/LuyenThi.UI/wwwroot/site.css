@@ -919,6 +919,10 @@ textarea {
         height: 14px
     }
 
+.source-config {
+    padding: 2px 0 6px 41px
+}
+
 .source-icon {
     width: 30px;
     height: 30px;

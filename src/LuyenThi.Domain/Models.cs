@@ -75,5 +75,6 @@ public sealed class AppState
 }
 
 public sealed record ParticipantInfo(string Name, string Code, string ClassName);
-public sealed record PaperSetup(string Name, IReadOnlyList<Guid> BankIds, int QuestionCount, decimal PointsPerQuestion, int DurationMinutes, bool Shuffle);
+public sealed record PaperSource(Guid BankId, int QuestionCount, decimal PointsPerQuestion);
+public sealed record PaperSetup(string Name, IReadOnlyList<PaperSource> Sources, int DurationMinutes, bool Shuffle);
 public sealed record StartedAttempt(Guid AttemptId, string AccessToken);

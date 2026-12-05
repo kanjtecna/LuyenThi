@@ -60,6 +60,7 @@ Những điểm dưới đây **đã được cài trong code** (đừng "sửa 
 - **Lockout bền vững + chống dò username (S2)** — lockout lưu DB (`FailedLoginAttempts`), sống sót qua restart; unknown/inactive account chạy PBKDF2 giả để cân bằng thời gian.
 - **Vệ sinh API (S4)** — bỏ tham số `actorId` thừa ở `SaveAnswerAsync`/`MarkSkippedAsync`/`SubmitAsync`.
 - **Login không dùng `eval` (S5)** — `WebAuth` gọi hàm JS có tên `luyenThiAuth.login/refresh` (`wwwroot/auth.js`) thay cho `eval` + string injection.
+- **Vá lỗ hổng SQLite (C8)** — thêm `SQLitePCLRaw.bundle_e_sqlite3` 2.1.14 (tham chiếu trực tiếp) để override bản 2.1.11 bị lỗi GHSA-2m69-gcr7-jv3q (CVE-2025-6965).
 
 ---
 
@@ -75,7 +76,8 @@ public sealed class ExamAttempt { Guid Id; Guid ExamPaperId; string ParticipantN
 public sealed class AiQuestionDraft { Guid Id; Guid BankId; Question Question; string ReviewState; }
 public sealed class AppState { List<QuestionBank> Banks; List<ExamPaper> Papers; List<ExamAttempt> Attempts; List<AiQuestionDraft> AiDrafts; }
 public sealed record ParticipantInfo(string Name, string Code, string ClassName);
-public sealed record PaperSetup(string Name, IReadOnlyList<Guid> BankIds, int QuestionCount, decimal PointsPerQuestion, int DurationMinutes, bool Shuffle);
+public sealed record PaperSource(Guid BankId, int QuestionCount, decimal PointsPerQuestion);
+public sealed record PaperSetup(string Name, IReadOnlyList<PaperSource> Sources, int DurationMinutes, bool Shuffle);
 public sealed record StartedAttempt(Guid AttemptId, string AccessToken);
 ```
 
@@ -221,7 +223,6 @@ Còn chấp nhận / ghi nhận:
 - **C5.** Renderer LaTeX (`MathText`) chỉ hỗ trợ `\frac`, `\sqrt` và vài ký hiệu; nếu cần LaTeX đầy đủ, chuyển KaTeX/MathJax.
 - **C6.** Ba file log rác ở gốc repo (`access-walk*.log`, `restore-access.log`) + thư mục `.github/` rỗng (chưa có CI). Thêm `.gitignore` + workflow build/test.
 - **C7.** Không có phân trang; toàn bộ ngân hàng/đề/lượt thi nạp vào RAM. Chấp nhận được cho local demo, cần đánh giá khi deploy.
-- **C8.** **Cảnh báo bảo mật phụ thuộc:** `SQLitePCLRaw.lib.e_sqlite3` 2.1.11 (qua `Microsoft.Data.Sqlite` 10.0.0) có lỗ hổng nghiêm trọng đã biết (GHSA-2m69-gcr7-jv3q). Nâng cấp package.
 
 ---
 

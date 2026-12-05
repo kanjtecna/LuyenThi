@@ -77,7 +77,7 @@ public sealed class ExamServiceAndRepositoryTests : IDisposable
         var teacherState = await service.GetStateAsync(teacherId);
         var demoBank = teacherState.Banks[0];
 
-        var paperId = await service.CreatePaperAsync(teacherId, new PaperSetup("Đề kiểm tra", [demoBank.Id], 2, 2.5m, 15, Shuffle: false));
+        var paperId = await service.CreatePaperAsync(teacherId, new PaperSetup("Đề kiểm tra", [new PaperSource(demoBank.Id, 2, 2.5m)], 15, Shuffle: false));
 
         // H1: the exam-facing paper must not expose correct answers/explanations.
         var examPaper = (await service.GetPaperForExamAsync(paperId))!;
@@ -136,7 +136,7 @@ public sealed class ExamServiceAndRepositoryTests : IDisposable
         var teacherState = await service.GetStateAsync(teacherId);
         var demoBank = teacherState.Banks[0];
 
-        var paperId = await service.CreatePaperAsync(teacherId, new PaperSetup("Đề cũ", [demoBank.Id], 1, 1m, 15, Shuffle: false));
+        var paperId = await service.CreatePaperAsync(teacherId, new PaperSetup("Đề cũ", [new PaperSource(demoBank.Id, 1, 1m)], 15, Shuffle: false));
 
         // Mô phỏng lượt thi cũ được tạo trước khi có cơ chế AccessToken.
         var legacy = new ExamAttempt
@@ -155,5 +155,32 @@ public sealed class ExamServiceAndRepositoryTests : IDisposable
         var ownerView = await service.GetAttemptAsync(legacy.Id, actorId: teacherId);
         Assert.NotNull(ownerView);
         Assert.Equal(legacy.Id, ownerView.Id);
+    }
+
+    [Fact]
+    public async Task CreatePaper_RespectsPerSourceCountAndPoints()
+    {
+        var (service, _, teacherId) = await CreateSutAsync();
+        var teacherState = await service.GetStateAsync(teacherId);
+        var bank1 = teacherState.Banks[0];
+        var bank2 = teacherState.Banks[1];
+
+        // Lấy 1 câu từ bank1 (2 điểm) và 2 câu từ bank2 (3 điểm).
+        var paperId = await service.CreatePaperAsync(teacherId, new PaperSetup(
+            "Đề phối hợp nhiều nguồn",
+            [new PaperSource(bank1.Id, 1, 2m), new PaperSource(bank2.Id, 2, 3m)],
+            20,
+            Shuffle: false));
+
+        var paper = (await new SqliteExamRepository(dbPath).LoadAsync(TestContext.Current.CancellationToken)).Papers.First(p => p.Id == paperId);
+        Assert.Equal(3, paper.Questions.Count);
+
+        var fromBank1 = paper.Questions.Where(q => bank1.Questions.Any(bq => bq.Id == q.SourceQuestionId)).ToList();
+        var fromBank2 = paper.Questions.Where(q => bank2.Questions.Any(bq => bq.Id == q.SourceQuestionId)).ToList();
+        Assert.Single(fromBank1);
+        Assert.Equal(2, fromBank2.Count);
+        Assert.Equal(2m, fromBank1[0].Points);
+        Assert.All(fromBank2, q => Assert.Equal(3m, q.Points));
+        Assert.Equal(8m, paper.Questions.Sum(q => q.Points));
     }
 }

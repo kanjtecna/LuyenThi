@@ -4,6 +4,7 @@
     <ProjectReference Include="..\LuyenThi.Application\LuyenThi.Application.csproj" />
     <ProjectReference Include="..\LuyenThi.Access\LuyenThi.Access.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 </Project>

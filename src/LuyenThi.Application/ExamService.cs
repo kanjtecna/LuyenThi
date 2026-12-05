@@ -178,28 +178,34 @@ public sealed class ExamService(IExamRepository repository, IQuestionGenerator q
     public async Task<Guid> CreatePaperAsync(Guid actorId, PaperSetup setup)
     {
         await accessPolicy.EnsureAuthenticatedAsync(actorId);
-        if (setup.BankIds.Count == 0) throw new InvalidOperationException("Chọn ít nhất một danh sách câu hỏi.");
-        if (setup.QuestionCount < 1) throw new InvalidOperationException("Số câu phải lớn hơn 0.");
+        if (setup.Sources.Count == 0) throw new InvalidOperationException("Chọn ít nhất một danh sách câu hỏi.");
+        if (setup.Sources.Any(source => source.QuestionCount < 1)) throw new InvalidOperationException("Số câu lấy từ mỗi nguồn phải lớn hơn 0.");
         var paper = new ExamPaper
         {
             OwnerId = actorId,
             Name = string.IsNullOrWhiteSpace(setup.Name) ? "Đề luyện tập" : setup.Name.Trim(),
-            SourceBankIds = setup.BankIds.Distinct().ToList(),
+            SourceBankIds = setup.Sources.Select(source => source.BankId).Distinct().ToList(),
             DurationMinutes = Math.Max(1, setup.DurationMinutes),
-            PointsPerQuestion = Math.Max(0.01m, setup.PointsPerQuestion)
+            PointsPerQuestion = 0m // điểm giờ được đặt riêng cho từng nguồn, lưu trên từng PaperQuestion
         };
         await MutateAsync(async s =>
         {
-            var banks = paper.SourceBankIds.Select(id => RequireBank(s, id)).ToList();
-            foreach (var bank in banks.Where(bank => bank.OwnerId is not null)) await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
-            var pool = banks.SelectMany(b => b.Questions).ToList();
-            if (pool.Count < setup.QuestionCount) throw new InvalidOperationException($"Các danh sách đã chọn có {pool.Count} câu, ít hơn số câu yêu cầu.");
-            if (setup.Shuffle) pool = pool.OrderBy(_ => Random.Shared.Next()).ToList();
-            paper.Questions = pool.Take(setup.QuestionCount).Select(q => new PaperQuestion
+            var questions = new List<PaperQuestion>();
+            foreach (var source in setup.Sources)
             {
-                SourceQuestionId = q.Id, Prompt = q.Prompt, Options = [.. q.Options], CorrectOptionIndex = q.CorrectOptionIndex,
-                Explanation = q.Explanation, Points = paper.PointsPerQuestion
-            }).ToList();
+                var bank = RequireBank(s, source.BankId);
+                if (bank.OwnerId is not null) await accessPolicy.EnsureCanManageAsync(actorId, bank.OwnerId);
+                if (bank.Questions.Count < source.QuestionCount)
+                    throw new InvalidOperationException($"Danh sách \"{bank.Name}\" chỉ có {bank.Questions.Count} câu, ít hơn {source.QuestionCount} câu đã chọn.");
+                var pool = setup.Shuffle ? bank.Questions.OrderBy(_ => Random.Shared.Next()).ToList() : bank.Questions.ToList();
+                var points = Math.Max(0.01m, source.PointsPerQuestion);
+                questions.AddRange(pool.Take(source.QuestionCount).Select(q => new PaperQuestion
+                {
+                    SourceQuestionId = q.Id, Prompt = q.Prompt, Options = [.. q.Options], CorrectOptionIndex = q.CorrectOptionIndex,
+                    Explanation = q.Explanation, Points = points
+                }));
+            }
+            paper.Questions = questions;
             await repository.InsertPaperAsync(paper);
         });
         return paper.Id;
